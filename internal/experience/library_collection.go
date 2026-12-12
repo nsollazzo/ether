@@ -63,7 +63,7 @@ func (s *Service) LibraryBrowseFilter(ctx context.Context, viewer *core.Viewer, 
 	if err != nil {
 		return req, false, nil
 	}
-	if stored.Source != core.LibraryBuiltin && stored.Source != core.LibraryCatalog && stored.Source != core.LibraryCollection && stored.Source != core.LibraryLocalFolders {
+	if stored.Source != core.LibraryBuiltin && stored.Source != core.LibraryCatalog && stored.Source != core.LibraryCollection {
 		return req, false, nil
 	}
 	if stored.Source == core.LibraryCollection && stored.CollectionID <= 0 {

@@ -379,7 +379,7 @@ func (c *librariesConsole) decorateLocalized(ctx context.Context, lib core.Libra
 				dto.Logo = c.app.pluginsRT.mgr.CatalogueIconURL(ctx, rec, lib.KindKey)
 			}
 		}
-	case lib.Source == core.LibraryBuiltin || lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection || lib.Source == core.LibraryLocalFolders:
+	case lib.Source == core.LibraryBuiltin || lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection:
 		if emptyByPolicy {
 			dto.setVisibleCount(0, false)
 			break
@@ -433,7 +433,7 @@ func libraryScopeFilter(lib core.Library, req core.Filter) core.Filter {
 	if lib.MediaType != "" {
 		f.Type = lib.MediaType
 	}
-	if lib.Source == core.LibraryBuiltin || lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection || lib.Source == core.LibraryLocalFolders {
+	if lib.Source == core.LibraryBuiltin || lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection {
 		if lib.Source == core.LibraryCollection && lib.CollectionID > 0 {
 			// Exactly the collection's titles: a SQL semi-join, so the
 			// page reads one statement whatever the collection's size.
@@ -522,7 +522,7 @@ func (a *App) libraryRecommendationMembers(ctx context.Context, id core.LibraryI
 	if err != nil {
 		return nil, 0, false, err
 	}
-	if lib.Source != core.LibraryBuiltin && lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection && lib.Source != core.LibraryLocalFolders {
+	if lib.Source != core.LibraryBuiltin && lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection {
 		return nil, 0, false, nil
 	}
 	if lib.Source == core.LibraryCollection && lib.CollectionID <= 0 {
@@ -937,6 +937,9 @@ func (c *librariesConsole) handler() http.Handler {
 				return
 			}
 			c.app.kickLocalRoots(ctx, rootIDs)
+			if c.app.catalog != nil {
+				c.app.catalog.CatalogueSourcesChanged()
+			}
 			if slices.ContainsFunc(*body.Sources, scheduledCatalogueSource) {
 				c.app.wakeCatalogueSync()
 			}
@@ -1827,6 +1830,9 @@ func (c *librariesConsole) handleSync(w http.ResponseWriter, r *http.Request) {
 		if len(lib.Sources) > 0 && c.app.catalog != nil {
 			var immediate []string
 			for _, id := range lib.Sources {
+				if core.IsFolderSource(id) {
+					continue
+				}
 				if scheduledCatalogueSource(id) {
 					if err := c.app.queueCatalogueSync(r.Context(), id); err != nil {
 						libError(w, 500, "Could not schedule a refresh")

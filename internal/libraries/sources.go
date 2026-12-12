@@ -95,9 +95,6 @@ func defaultSources(lib core.Library) []string {
 	if lib.Source == core.LibraryCollection {
 		return []string{"collection:" + strconv.FormatInt(lib.CollectionID, 10)}
 	}
-	if lib.Source == core.LibraryLocalFolders {
-		return []string{core.LocalCatalogueSource(lib.ID)}
-	}
 	if len(lib.Sources) > 0 || lib.Source == core.LibraryCatalog && lib.Sources != nil {
 		return lib.Sources
 	}

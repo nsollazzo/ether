@@ -175,7 +175,7 @@ func TestDiscoverArrLocalRootsFakeArr(t *testing.T) {
 	}
 	found := false
 	for _, lib := range libs {
-		if lib.Name == "Movies on disk" && lib.Source == core.LibraryLocalFolders {
+		if lib.Name == "Movies on disk" && lib.FolderOnly() {
 			found = true
 		}
 	}

@@ -717,7 +717,7 @@ func (s *Service) Resume(ctx context.Context, viewer *core.Viewer, dev core.Devi
 			return frontend.ActivityPage{TotalExact: true}, nil
 		}
 		lib = &Library{ID: int(storedLib.ID), Name: storedLib.Name, Type: mt, Virtual: true}
-		if storedLib.ArrBacked() || storedLib.Source == core.LibraryLocalFolders {
+		if storedLib.ArrBacked() || storedLib.FolderOnly() {
 			ctx = core.WithLibraryVisibilityScope(ctx, s.libraryBrowseFilter(ctx, v, storedLib, core.Filter{}))
 		}
 	} else {

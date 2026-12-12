@@ -49,7 +49,7 @@ type LocalPersonalItem struct {
 }
 
 // LocalPersonal supplies stored folder-tree browsing and detail projection for
-// personal items inside core.LibraryLocalFolders libraries. Implementations
+// personal items inside folder-sourced libraries. Implementations
 // must read SQLite rows only and never walk the filesystem or run ffprobe on a
 // client request path.
 type LocalPersonal interface {
@@ -190,7 +190,7 @@ func (s *Service) localPersonalChildren(ctx context.Context, v *core.User, key c
 			return core.Page{}, core.ErrNotFound
 		}
 	} else {
-		lib = core.Library{ID: item.Title.LibraryID, Source: core.LibraryLocalFolders}
+		lib = core.Library{ID: item.Title.LibraryID, Source: core.LibraryCatalog}
 	}
 	return s.pageAndFilterPersonal(ctx, v, lib, key, q)
 }

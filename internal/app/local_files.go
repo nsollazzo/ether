@@ -389,7 +389,7 @@ func (a *App) validateFolderLibrary(ctx context.Context, id core.LibraryID) erro
 	if err != nil {
 		return localmedia.ErrNotFound
 	}
-	if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryBuiltin && lib.Source != core.LibraryLocalFolders {
+	if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryBuiltin {
 		return localmedia.ErrInvalid
 	}
 	return nil

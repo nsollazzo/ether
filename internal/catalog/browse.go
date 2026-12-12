@@ -879,26 +879,35 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 		}
 	}
 	if !owned && !membershipOnly {
-		// Matched files remain visible through this library even when the
-		// streamed catalogue would omit the title under its availability gates.
+		// Owned files stay visible through an attached source even when the
+		// streamed catalogue would omit that title under its availability gates.
+		var matches []string
+		var matchArgs []any
 		for _, source := range f.CatalogueSources {
-			if !core.IsLocalCatalogueSource(source) {
-				continue
-			}
-			match := "EXISTS (SELECT 1 FROM libraries_catalogue_members local_member WHERE local_member.source_id=? AND local_member.key=t.key)"
-			values := []any{core.CatalogueSourceStorageKey(source)}
-			if child {
-				single := f
-				single.CatalogueSources = []string{source}
-				if clause, childArgs, ok := c.localStoredChildCondition("t", single, f.Type); ok {
-					match, values = clause, childArgs
+			switch {
+			case core.IsLocalCatalogueSource(source):
+				if child {
+					if id, ok := parseLocalLibrarySource(source); ok {
+						matches = append(matches, localChildMatched("t", f.Type))
+						matchArgs = append(matchArgs, id)
+					}
+				} else {
+					matches = append(matches, "EXISTS (SELECT 1 FROM libraries_catalogue_members m WHERE m.source_id=? AND m.key=t.key)")
+					matchArgs = append(matchArgs, core.CatalogueSourceStorageKey(source))
 				}
+			case core.IsArrCatalogueSource(source):
+				if child {
+					matches = append(matches, arrChildDownloaded("t", "?", f.Type))
+				} else {
+					matches = append(matches, "EXISTS (SELECT 1 FROM arr_downloaded_titles d WHERE d.source_id=? AND d.kind=t.type AND d.key=t.key)")
+				}
+				matchArgs = append(matchArgs, source)
 			}
+		}
+		if len(matches) > 0 {
 			gate := strings.Join(conds[gateStart:], " AND ")
-			conds = append(conds[:gateStart], "((t.adult=0 AND "+match+") OR ("+gate+"))")
-			gateArgs := slices.Clone(args[gateArgStart:])
-			args = append(append(args[:gateArgStart], values...), gateArgs...)
-			break
+			conds = append(conds[:gateStart], "((t.adult=0 AND ("+strings.Join(matches, " OR ")+")) OR ("+gate+"))")
+			args = append(args[:gateArgStart], append(matchArgs, args[gateArgStart:]...)...)
 		}
 	}
 	if f.KnownAddedDate {

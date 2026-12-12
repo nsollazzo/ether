@@ -558,7 +558,7 @@ func (s *Service) LibraryCount(ctx context.Context, viewer *core.Viewer, viewID 
 		switch lib.Source {
 		case core.LibraryPlugin:
 			return s.d.PluginLibraries.Count(ctx, lib)
-		case core.LibraryBuiltin, core.LibraryCatalog, core.LibraryCollection, core.LibraryLocalFolders:
+		case core.LibraryBuiltin, core.LibraryCatalog, core.LibraryCollection:
 			page, err := s.LibraryItems(ctx, v, core.Device{}, viewID, frontend.ItemQuery{Limit: 1})
 			if err != nil {
 				return 0, err
@@ -3553,7 +3553,7 @@ func (s *Service) FacetsAtLevel(ctx context.Context, viewer *core.Viewer, device
 		switch lib.Source {
 		case core.LibraryPlugin:
 			return s.pluginLibraryFacetsAtLevel(ctx, viewer, lib, level, name)
-		case core.LibraryCatalog, core.LibraryCollection, core.LibraryLocalFolders:
+		case core.LibraryCatalog, core.LibraryCollection:
 			if out, ok, err := s.filterLibraryFacets(ctx, viewer, lib, name); err != nil || ok {
 				return out, err
 			}

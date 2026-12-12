@@ -273,7 +273,7 @@ func libraryProfileFilter(lib core.Library, t *core.Title, key core.RatingKey) (
 		}
 		return libraryScopeFilter(lib, core.Filter{}), true, false
 	}
-	if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection && lib.Source != core.LibraryLocalFolders {
+	if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection {
 		return core.Filter{}, false, false
 	}
 	if lib.Source == core.LibraryCollection && lib.CollectionID <= 0 {

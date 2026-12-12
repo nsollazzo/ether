@@ -50,7 +50,7 @@ func FolderSource(id int64) string { return FolderSourcePrefix + strconv.FormatI
 func IsFolderSource(id string) bool { return strings.HasPrefix(id, FolderSourcePrefix) }
 
 func (l Library) HasFolderSources() bool {
-	return l.Source == LibraryLocalFolders || slices.ContainsFunc(l.Sources, IsFolderSource)
+	return slices.ContainsFunc(l.Sources, IsFolderSource)
 }
 
 // FolderOnly enables the dedicated indexed catalogue read for owned titles.
@@ -106,10 +106,7 @@ const (
 	LibraryPlugin     LibrarySource = "plugin"     // items owned by one plugin MediaKind instance
 	LibraryCatalog    LibrarySource = "catalogue"  // owner-selected catalogue sources
 	LibraryCollection LibrarySource = "collection" // exactly the titles of one owner collection
-	// LibraryLocalFolders is a native local-files library (0.4): its items
-	// are the catalogue titles matched from the owner's folders (roots in
-	// internal/localmedia), plus personal items. MediaType is empty: a
-	// local library mixes movies, shows and personal video.
+	// LibraryLocalFolders is the pre-folder-sources value retired by the migration.
 	LibraryLocalFolders LibrarySource = "local-folders"
 )
 

@@ -317,7 +317,7 @@ func (s *Service) publishedLibrary(ctx context.Context, lib core.Library) (core.
 			return mt, s.builtinNative(mt), true
 		}
 		return s.presentLibrary(lib.Present, mt)
-	case core.LibraryCatalog, core.LibraryLocalFolders:
+	case core.LibraryCatalog:
 		if !lib.FolderOnly() {
 			return s.presentLibrary(lib.Present, filterMediaType(lib))
 		}
@@ -556,7 +556,7 @@ func libraryIsRuleSubset(lib core.Library) bool {
 	if core.IsBuiltinLibrary(lib.ID) || lib.Source == core.LibraryPlugin {
 		return false
 	}
-	if lib.Source == core.LibraryCollection || lib.Source == core.LibraryLocalFolders {
+	if lib.Source == core.LibraryCollection || lib.FolderOnly() {
 		return true
 	}
 	if lib.Source != core.LibraryCatalog {
@@ -588,7 +588,7 @@ func (s *Service) allowedFilterLibraries(ctx context.Context, v *core.User) []co
 		}
 		var out []core.Library
 		for _, lib := range all {
-			if !lib.Hidden && (lib.Source == core.LibraryCatalog || lib.Source == core.LibraryLocalFolders || lib.Source == core.LibraryCollection && lib.CollectionID > 0) && v.AllowsLibrary(lib.ID) {
+			if !lib.Hidden && (lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection && lib.CollectionID > 0) && v.AllowsLibrary(lib.ID) {
 				if _, _, ok := s.publishedLibrary(ctx, lib); ok {
 					out = append(out, lib)
 				}
