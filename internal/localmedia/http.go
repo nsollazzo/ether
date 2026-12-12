@@ -24,11 +24,12 @@ type LibraryCreator interface {
 // supply; both may be nil (preview/rescan then explain themselves).
 // ServiceFunc allows late-bound lookup when Service is nil.
 type HandlerDeps struct {
-	Service     *Service
-	ServiceFunc func() *Service
-	Libraries   LibraryCreator
-	Identifier  Identifier
-	Scanner     Scanner
+	Service       *Service
+	ServiceFunc   func() *Service
+	Libraries     LibraryCreator
+	FolderLibrary func(context.Context, core.LibraryID) error
+	Identifier    Identifier
+	Scanner       Scanner
 }
 
 // Handler is the owner console API for Local folders. The app mounts it as
@@ -57,6 +58,7 @@ func Handler(deps HandlerDeps) *http.ServeMux {
 	mux.HandleFunc("POST /roots", h.createRoot)
 	mux.HandleFunc("GET /roots", h.listRoots)
 	mux.HandleFunc("POST /roots/{id}/edit", h.editRoot)
+	mux.HandleFunc("POST /roots/{id}/link-mount", h.setLinkMount)
 	mux.HandleFunc("POST /roots/{id}/remove", h.removeRoot)
 	mux.HandleFunc("POST /roots/{id}/rescan", h.rescanRoot)
 	mux.HandleFunc("POST /preview", h.preview)
@@ -93,8 +95,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	msg := "Something went wrong"
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, core.ErrNotFound):
 		status, msg = http.StatusNotFound, "Not found"
+	case errors.Is(err, core.ErrNotAvailable):
+		status, msg = http.StatusServiceUnavailable, "Local folders are not available"
 	case errors.Is(err, ErrInvalid):
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, ErrConfirmNeeded):
@@ -161,7 +165,7 @@ func (h *handler) createRoot(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	root, err := svc.CreateRoot(r.Context(), body.LibraryID, body.Path)
+	root, err := svc.createRoot(r.Context(), body.LibraryID, body.Path, h.deps.FolderLibrary)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -239,6 +243,34 @@ func (h *handler) editRoot(w http.ResponseWriter, r *http.Request) {
 	// A moved root scans its new folder straight away.
 	h.registerAndKick(r, root)
 	writeJSON(w, http.StatusOK, map[string]any{"root": root})
+}
+
+func (h *handler) setLinkMount(w http.ResponseWriter, r *http.Request) {
+	svc := h.service(w)
+	if svc == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		writeErr(w, ErrNotFound)
+		return
+	}
+	var body struct {
+		Path *string `json:"path"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Path == nil {
+		writeErr(w, ErrInvalid)
+		return
+	}
+	if err := svc.SetLinkMount(r.Context(), id, *body.Path); err != nil {
+		writeErr(w, err)
+		return
+	}
+	h.kickScan(r, id)
+	writeJSON(w, http.StatusOK, map[string]bool{"saved": true})
 }
 
 func (h *handler) removeRoot(w http.ResponseWriter, r *http.Request) {

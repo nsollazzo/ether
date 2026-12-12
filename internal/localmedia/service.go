@@ -58,6 +58,7 @@ type Service struct {
 	// (see refreshCountsMaybe). A missing key means "unknown", which
 	// recounts at the next apply.
 	countMu           sync.Mutex
+	ownershipMu       sync.RWMutex
 	appliedSinceCount map[int64]int64
 }
 
@@ -212,7 +213,7 @@ func nextSeq(ctx context.Context, tx *sql.Tx, id int64) (int64, error) {
 	return next - 1, nil
 }
 
-const rootCols = `id, library_id, path, device_id, network, online, offline_reason,
+const rootCols = `id, library_id, path, link_mount, device_id, network, online, offline_reason,
 	dir_times_unreliable, last_scan_started, last_scan_finished,
 	file_count, needs_look_count, unreadable_count, created_at, updated_at`
 
@@ -221,7 +222,7 @@ func scanRoot(row interface{ Scan(...any) error }) (Root, error) {
 	var network, online, dirUnrel int
 	var started, finished, created, updated int64
 	var libID int64
-	err := row.Scan(&r.ID, &libID, &r.Path, &r.DeviceID, &network, &online, &r.OfflineReason,
+	err := row.Scan(&r.ID, &libID, &r.Path, &r.LinkMount, &r.DeviceID, &network, &online, &r.OfflineReason,
 		&dirUnrel, &started, &finished, &r.FileCount, &r.NeedsLookCount, &r.UnreadableCount, &created, &updated)
 	if err != nil {
 		return Root{}, err
@@ -263,6 +264,17 @@ func timeNano(t time.Time) int64 {
 // CreateRoot adds a folder to a Local folders library. The path is stored
 // as entered.
 func (s *Service) CreateRoot(ctx context.Context, libraryID core.LibraryID, rootPath string) (Root, error) {
+	return s.createRoot(ctx, libraryID, rootPath, nil)
+}
+
+func (s *Service) createRoot(ctx context.Context, libraryID core.LibraryID, rootPath string, validateLibrary func(context.Context, core.LibraryID) error) (Root, error) {
+	s.ownershipMu.RLock()
+	defer s.ownershipMu.RUnlock()
+	if validateLibrary != nil {
+		if err := validateLibrary(ctx, libraryID); err != nil {
+			return Root{}, err
+		}
+	}
 	if libraryID <= 0 {
 		return Root{}, fmt.Errorf("%w: a root needs a library and a folder", ErrInvalid)
 	}
@@ -296,6 +308,16 @@ func (s *Service) GetRoot(ctx context.Context, id int64) (Root, error) {
 		return Root{}, ErrNotFound
 	}
 	return r, err
+}
+
+// HasRoots is an indexed existence check for a library source.
+func (s *Service) HasRoots(ctx context.Context, libraryID core.LibraryID) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM local_roots WHERE library_id=? LIMIT 1`, libraryID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // ListRoots lists roots, optionally for one library (0 = all).
@@ -348,9 +370,38 @@ func (s *Service) UpdateRootPath(ctx context.Context, id int64, rootPath string)
 	return nil
 }
 
+// SetLinkMount updates one source's link permission and invalidates its scan fingerprints.
+func (s *Service) SetLinkMount(ctx context.Context, id int64, path string) error {
+	if path != "" {
+		var err error
+		path, err = validateFolderPath(path)
+		if err != nil {
+			return err
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE local_roots SET link_mount=?, updated_at=? WHERE id=?`, path, s.now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE local_dirs SET mtime=0 WHERE root_id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // RemoveRoot deletes Ether's rows for a root. It never touches files on
 // disk. confirm must be true (the owner API passes ?confirm=1).
 func (s *Service) RemoveRoot(ctx context.Context, id int64, confirm bool) error {
+	s.ownershipMu.RLock()
+	defer s.ownershipMu.RUnlock()
 	if !confirm {
 		return ErrConfirmNeeded
 	}

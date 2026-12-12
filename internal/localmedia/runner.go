@@ -143,8 +143,27 @@ func NewRunner(svc *Service, opts RunnerOptions) *Runner {
 	r.scanner = &scan.Scanner{
 		State: scanStateAdapter{r: r}, Sink: scanSinkAdapter{r: r},
 		Gate: opts.Gate, SettleAge: opts.SettleAge,
+		RegisteredPaths: func(ctx context.Context) []string {
+			roots, err := svc.ListRoots(ctx, 0)
+			if err != nil {
+				return nil
+			}
+			paths := make([]string, 0, len(roots))
+			for _, root := range roots {
+				paths = append(paths, root.Path)
+			}
+			return paths
+		},
 		LinkPaths: func(ctx context.Context, root scan.Root) scan.LinkPaths {
-			return svc.mountLinkPaths(ctx, root.Path)
+			id, err := parseRootID(root.ID)
+			if err != nil {
+				return scan.LinkPaths{}
+			}
+			stored, err := svc.GetRoot(ctx, id)
+			if err != nil || stored.Path != root.Path {
+				return scan.LinkPaths{}
+			}
+			return svc.mountLinkPaths(ctx, stored)
 		},
 	}
 	return r

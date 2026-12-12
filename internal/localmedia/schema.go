@@ -120,6 +120,11 @@ CREATE INDEX local_files_runtime_review ON local_files(root_id, id)
 	const v12 = `UPDATE local_dirs SET mtime=0;`
 	store.Register("localmedia", 12, v12)
 	store.RegisterDialect("localmedia", 12, store.Postgres, v12)
+	const v13 = `ALTER TABLE local_roots ADD COLUMN link_mount TEXT NOT NULL DEFAULT '';
+CREATE INDEX local_personal_library_file ON local_personal(library_id, file_id);
+CREATE INDEX local_files_root_match_kind ON local_files(root_id, match_kind) WHERE match_state='matched';`
+	store.Register("localmedia", 13, v13)
+	store.RegisterDialect("localmedia", 13, store.Postgres, v13)
 	// The guard only coordinates SQLite scan writes within one transaction.
 	store.RegisterLocalTable(personalScanRankGuard)
 }
