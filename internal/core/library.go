@@ -55,7 +55,7 @@ func (l Library) HasFolderSources() bool {
 
 // FolderOnly enables the dedicated indexed catalogue read for owned titles.
 func (l Library) FolderOnly() bool {
-	return l.HasFolderSources() && !slices.ContainsFunc(l.Sources, func(id string) bool {
+	return (l.HasFolderSources() || l.Source == LibraryCatalog && (l.MediaType == "" || l.MediaType == TypeHomeVideo)) && !slices.ContainsFunc(l.Sources, func(id string) bool {
 		return !IsFolderSource(id) && !IsLocalCatalogueSource(id)
 	})
 }

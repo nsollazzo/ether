@@ -7652,6 +7652,7 @@
   "m_1378ab9b1d19fa": "Rien à configurer. Il fonctionne tel quel.",
   "m_1378ffec8e77b5": "Les visuels et notes ici viennent de TMDB. Leur apparence se règle dans Métadonnées.",
   "m_13792013765a9c": "Seules des règles Afficher sont définies ci-dessus. Passez sur Masquer pour que seuls les titres correspondants apparaissent.",
+  "m_137a38502b4f7b": "Aperçu des dossiers",
   "m_137aedb2f5220f": "Redémarrer maintenant",
   "m_137c74dee6a75a": "Rechercher dans {name}…",
   "m_137cf1370801c1": "Mémoire utilisée sur les 5 dernières minutes, actuellement {percent}",
@@ -8028,6 +8029,7 @@
   "m_14809533c2ff8a": "Renouvellement du certificat {when}",
   "m_148188edc67749": "Mots-clés",
   "m_148274cc3999d8": "Tendance aujourd'hui",
+  "m_1483266a34ec68": "Dossiers de la bibliothèque",
   "m_1483a790a24fce": "La rotation nécessite un sous-ensemble d’au moins 1 élément.",
   "m_14856d0844c98c": "Installer {name}",
   "m_14858283c66bb4": "1 à 366 jours. La lecture est disponible à partir de la date de sortie prévue.",
@@ -9385,6 +9387,11 @@
   "m_17ed36ec4dee87": "Serveur enregistré",
   "m_17edf2ea761abe": "Surveillant de plantage actif",
   "m_17ee18e33e9f74": "Aucune donnée de guide — aucune programmation",
+  "m_17eedb6cf43b5d": {
+    "many": "{count} vidéos personnelles",
+    "one": "{count} vidéo personnelle",
+    "other": "{count} vidéos personnelles"
+  },
   "m_17ef18dd9c282a": "Le meilleur des années 70",
   "m_17efb0007b2076": "Toutes les 12 heures",
   "m_17f12706e55c3c": "Fond sombre",

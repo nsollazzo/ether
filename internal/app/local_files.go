@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -314,15 +315,6 @@ func (a *App) warmLocalMarkers(ctx context.Context, file localmedia.File) {
 	}
 }
 
-type localLibraryCreator struct{ app *App }
-
-func (c localLibraryCreator) CreateLocalFolders(ctx context.Context, name string) (core.Library, error) {
-	if c.app == nil || c.app.libraries == nil {
-		return core.Library{}, core.ErrNotAvailable
-	}
-	return c.app.libraries.CreateLocalFolders(ctx, name, core.Presentations{})
-}
-
 // localFoldersHandler is the owner API extension for Local folders. It
 // returns localmedia.Handler (*http.ServeMux) directly so route identities
 // are preserved without per-request mux allocation; the service and the
@@ -331,7 +323,6 @@ func (a *App) localFoldersHandler() http.Handler {
 	lazy := lazyLocalRunner{app: a}
 	return localmedia.Handler(localmedia.HandlerDeps{
 		ServiceFunc:   a.localMediaService,
-		Libraries:     localLibraryCreator{app: a},
 		Scanner:       lazy,
 		Identifier:    lazy,
 		FolderLibrary: a.validateFolderLibrary,
@@ -402,4 +393,22 @@ func (a *App) validateFolderLibrary(ctx context.Context, id core.LibraryID) erro
 		return localmedia.ErrInvalid
 	}
 	return nil
+}
+
+// kickLocalRoots schedules the initial scan after the source transaction commits.
+func (a *App) kickLocalRoots(ctx context.Context, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	local := a.localMediaService()
+	runner := lazyLocalRunner{app: a}
+	for _, id := range ids {
+		root, err := local.GetRoot(ctx, id)
+		if err != nil {
+			continue
+		}
+		key := strconv.FormatInt(id, 10)
+		runner.AddRoot(localmedia.RootRef{ID: key, Path: root.Path})
+		runner.Kick(key)
+	}
 }

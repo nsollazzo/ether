@@ -2,6 +2,7 @@ package libraries
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -33,6 +34,11 @@ CREATE TABLE libraries_catalogue_state (source_id TEXT PRIMARY KEY, refreshed BI
 // SetSources records validated registry references. Validation against enabled
 // declarations belongs to the application registry, outside the library store.
 func (s *Service) SetSources(ctx context.Context, id core.LibraryID, sources []string) error {
+	return s.EditSources(ctx, id, sources, nil)
+}
+
+// EditSources optionally writes newly declared roots in the same transaction.
+func (s *Service) EditSources(ctx context.Context, id core.LibraryID, sources []string, attach func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -69,6 +75,11 @@ func (s *Service) SetSources(ctx context.Context, id core.LibraryID, sources []s
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE libraries SET sources=?, updated_at=? WHERE id=?`, string(data), s.now().Unix(), int64(id)); err != nil {
 		return err
+	}
+	if attach != nil {
+		if err := attach(tx); err != nil {
+			return err
+		}
 	}
 	err = tx.Commit()
 	if err == nil {

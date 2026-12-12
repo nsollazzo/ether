@@ -817,15 +817,7 @@ func (c *librariesConsole) handler() http.Handler {
 			libError(w, libErrStatus(err), "Could not create the library")
 			return
 		}
-		for _, id := range rootIDs {
-			runner := lazyLocalRunner{app: c.app}
-			root, err := c.app.localMediaService().GetRoot(r.Context(), id)
-			if err == nil {
-				key := strconv.FormatInt(id, 10)
-				runner.AddRoot(localmedia.RootRef{ID: key, Path: root.Path})
-				runner.Kick(key)
-			}
-		}
+		c.app.kickLocalRoots(r.Context(), rootIDs)
 		if body.CardShape != nil {
 			if err = c.app.libraries.SetCardShape(r.Context(), lib.ID, *body.CardShape); err != nil {
 				_ = c.app.libraries.Delete(r.Context(), lib.ID)
@@ -869,6 +861,7 @@ func (c *librariesConsole) handler() http.Handler {
 		var body struct {
 			CollectionID      *int64                    `json:"collectionId"`
 			Sources           *[]string                 `json:"sources"`
+			FolderPaths       []string                  `json:"folderPaths"`
 			MetadataSource    *string                   `json:"metadataSource"`
 			Name              *string                   `json:"name"`
 			Hidden            *bool                     `json:"hidden"`
@@ -921,10 +914,29 @@ func (c *librariesConsole) handler() http.Handler {
 				libError(w, 400, err.Error())
 				return
 			}
-			if err := svc.SetSources(ctx, lib.ID, *body.Sources); err != nil {
-				libError(w, 500, "Could not save sources")
+			var attach func(*sql.Tx) error
+			var rootIDs []int64
+			if len(body.FolderPaths) > 0 {
+				local := c.app.localMediaService()
+				if local == nil || c.app.validateFolderLibrary(ctx, lib.ID) != nil {
+					libError(w, 400, "Could not add folders")
+					return
+				}
+				attach = func(tx *sql.Tx) error {
+					var err error
+					rootIDs, _, err = local.AddFolderSources(ctx, tx, lib.ID, body.FolderPaths)
+					return err
+				}
+			}
+			if err := svc.EditSources(ctx, lib.ID, *body.Sources, attach); err != nil {
+				status := http.StatusInternalServerError
+				if errors.Is(err, localmedia.ErrInvalid) || errors.Is(err, libraries.ErrInvalid) {
+					status = http.StatusBadRequest
+				}
+				libError(w, status, "Could not save sources")
 				return
 			}
+			c.app.kickLocalRoots(ctx, rootIDs)
 			if slices.ContainsFunc(*body.Sources, scheduledCatalogueSource) {
 				c.app.wakeCatalogueSync()
 			}

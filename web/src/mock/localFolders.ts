@@ -116,7 +116,6 @@ const PREVIEW_FIXTURES: Record<string, LocalPreviewCounts> = {
 
 export interface LocalFoldersMockDeps {
   onSourcesChanged: (libraryId: number, sources: string[]) => void;
-  createLibraryRecord: (name: string) => Record<string, unknown>;
 }
 
 export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
@@ -209,7 +208,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 701,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/2025 Summer Trip/Lake Cabin Weekend.mp4",
       folderChain: ["2025 Summer Trip"],
       title: "Lake Cabin Weekend",
@@ -219,7 +218,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 702,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/2025 Summer Trip/Kayaking at Sunrise.mp4",
       folderChain: ["2025 Summer Trip"],
       title: "Kayaking at Sunrise",
@@ -229,7 +228,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 703,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/2025 Summer Trip/Hikes/Ridge Trail.mov",
       folderChain: ["2025 Summer Trip", "Hikes"],
       title: "Ridge Trail",
@@ -239,7 +238,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 704,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/Birthdays/Maya 8th Birthday.mp4",
       folderChain: ["Birthdays"],
       title: "Maya 8th Birthday",
@@ -249,7 +248,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 705,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/Birthdays/Grandpa 70th Dinner.mp4",
       folderChain: ["Birthdays"],
       title: "Grandpa 70th Dinner",
@@ -259,7 +258,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 706,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/First Snow in the Backyard.mov",
       folderChain: [],
       title: "First Snow in the Backyard",
@@ -269,7 +268,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 707,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Family/School Piano Recital.mp4",
       folderChain: [],
       title: "School Piano Recital",
@@ -365,14 +364,6 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
       body: Record<string, unknown>,
     ): Response | null {
       if (seg[0] !== "local-folders") return null;
-
-      // POST /local-folders/libraries
-      if (seg[1] === "libraries" && !seg[2] && method === "POST") {
-        const name = String(body.name ?? "").trim();
-        if (!name) return errJson(400, "Library name is required");
-        const library = deps.createLibraryRecord(name);
-        return json({ library });
-      }
 
       // GET /local-folders/roots & POST /local-folders/roots
       if (seg[1] === "roots" && !seg[2]) {

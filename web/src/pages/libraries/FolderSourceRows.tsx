@@ -59,74 +59,91 @@ export function FolderSourceRows({
   return (
     <>
       {roots.error ? <ErrorPanel error={roots.error} onRetry={() => void roots.reload()} /> : null}
-      {roots.data?.map((root) => (
-        <div
-          key={root.id}
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4"
-        >
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 font-medium">
-              <Folder size={16} className="shrink-0 text-fg-muted" aria-hidden />
-              <span className="break-all">{root.path}</span>
-            </div>
-            <div className="flex flex-wrap gap-x-3 text-sm text-fg-muted">
-              <span title={root.online ? undefined : plainOfflineReason(root.offlineReason)}>
-                {!root.online ? t("Offline") : scanning(root) ? t("Scanning…") : t("Online")}
-              </span>
-              {root.needsLookCount > 0 ? (
-                <button
-                  type="button"
-                  className="text-link hover:underline"
-                  onClick={() => setDrawer({ root, mode: "unmatched" })}
+      {roots.data?.length ? (
+        <ul aria-label={t("Library folders")}>
+          {roots.data.map((root) => (
+            <li
+              key={root.id}
+              className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 font-medium">
+                  <Folder size={16} className="shrink-0 text-fg-muted" aria-hidden />
+                  <span className="break-all">{root.path}</span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 text-sm text-fg-muted">
+                  <span title={root.online ? undefined : plainOfflineReason(root.offlineReason)}>
+                    {!root.online ? t("Offline") : scanning(root) ? t("Scanning…") : t("Online")}
+                  </span>
+                  {root.needsLookCount > 0 ? (
+                    <button
+                      type="button"
+                      className="text-link hover:underline"
+                      onClick={() => setDrawer({ root, mode: "unmatched" })}
+                    >
+                      {tn(
+                        root.needsLookCount,
+                        "{count} file not matched",
+                        "{count} files not matched",
+                        { count: formatNumber(root.needsLookCount, 0) },
+                      )}
+                    </button>
+                  ) : null}
+                  {root.unreadableCount > 0 ? (
+                    <span>
+                      {tn(
+                        root.unreadableCount,
+                        "{count} unreadable file",
+                        "{count} unreadable files",
+                        {
+                          count: formatNumber(root.unreadableCount, 0),
+                        },
+                      )}
+                    </span>
+                  ) : null}
+                </div>
+                {root.linkMount ? (
+                  <p className="break-all text-sm text-fg-muted">
+                    {t("Links can point to {path}", { path: root.linkMount })}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy === root.id || scanning(root)}
+                  onClick={() => void mutate(root, () => localFoldersApi.rescanRoot(root.id))}
                 >
-                  {tn(
-                    root.needsLookCount,
-                    "{count} file not matched",
-                    "{count} files not matched",
-                    { count: formatNumber(root.needsLookCount, 0) },
-                  )}
-                </button>
-              ) : null}
-              {root.unreadableCount > 0 ? (
-                <span>
-                  {tn(root.unreadableCount, "{count} unreadable file", "{count} unreadable files", {
-                    count: formatNumber(root.unreadableCount, 0),
-                  })}
-                </span>
-              ) : null}
-            </div>
-            {root.linkMount ? (
-              <p className="break-all text-sm text-fg-muted">
-                {t("Links can point to {path}", { path: root.linkMount })}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy === root.id || scanning(root)}
-              onClick={() => void mutate(root, () => localFoldersApi.rescanRoot(root.id))}
-            >
-              {t("Rescan")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setDrawer({ root, mode: "change" })}>
-              {t("Change folder")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setDrawer({ root, mode: "links" })}>
-              {t("Link folder")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy === root.id}
-              onClick={() => void remove(root)}
-            >
-              {t("Remove")}
-            </Button>
-          </div>
-        </div>
-      ))}
+                  {t("Rescan")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDrawer({ root, mode: "change" })}
+                >
+                  {t("Change folder")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDrawer({ root, mode: "links" })}
+                >
+                  {t("Link folder")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy === root.id}
+                  onClick={() => void remove(root)}
+                >
+                  {t("Remove")}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {drawer ? (
         <Drawer
           open

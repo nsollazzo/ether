@@ -621,6 +621,7 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
     [library, resolvedPresentations, storedCardShape, cache.data],
   );
   const { draft, setDraft, dirty, reset } = useDraft(stored);
+  const [folderPaths, setFolderPaths] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState(false);
@@ -680,11 +681,15 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
         body.presentApps = patch;
       }
       const catalogue = (ids: string[]) => ids.filter((id) => !id.startsWith("folder:"));
-      if (JSON.stringify(catalogue(draft.sources)) !== JSON.stringify(catalogue(stored.sources)))
+      if (
+        folderPaths.length ||
+        JSON.stringify(catalogue(draft.sources)) !== JSON.stringify(catalogue(stored.sources))
+      )
         body.sources = [
           ...catalogue(draft.sources),
           ...stored.sources.filter((id) => id.startsWith("folder:")),
         ];
+      if (folderPaths.length) body.folderPaths = folderPaths;
       if (draft.collectionId !== stored.collectionId) body.collectionId = draft.collectionId;
       if (draft.metadataSource !== stored.metadataSource)
         body.metadataSource = draft.metadataSource;
@@ -694,6 +699,7 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
         (draft.cacheMaxBytes !== stored.cacheMaxBytes || draft.cacheTTL !== stored.cacheTTL)
       )
         await librariesApi.setCache(library.id, draft.cacheMaxBytes, draft.cacheTTL);
+      setFolderPaths([]);
       onSaved();
       void cache.reload();
       toast.success(t("Settings saved"));
@@ -720,6 +726,12 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
             library={library}
             sources={draft.sources}
             onFoldersChanged={onSaved}
+            folders={folderPaths}
+            onFolderPaths={
+              library.source === "catalogue" || library.source === "builtin"
+                ? setFolderPaths
+                : undefined
+            }
             onChange={(sources) => setDraft({ ...draft, sources })}
           >
             {library.source === "collection" ? (
@@ -905,12 +917,13 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
         </aside>
       </div>
       <SaveBar
-        dirty={dirty}
+        dirty={dirty || folderPaths.length > 0}
         saving={saving}
         disabled={!draft.name.trim()}
         error={error}
         onSave={() => void save()}
         onDiscard={() => {
+          setFolderPaths([]);
           reset();
           setError(null);
         }}

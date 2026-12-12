@@ -7467,6 +7467,7 @@
   "m_1378ab9b1d19fa": "Ei määritettävää. Se toimii sellaisenaan.",
   "m_1378ffec8e77b5": "Kuvat ja arviot tulevat TMDB:stä. Ulkoasua muutetaan Metatiedoissa.",
   "m_13792013765a9c": "Yllä on asetettu vain Näytä-sääntöjä. Vaihda asetukseksi Piilota, jotta vain täsmäävät nimikkeet näkyvät.",
+  "m_137a38502b4f7b": "Kansioiden esikatselu",
   "m_137aedb2f5220f": "Käynnistä uudelleen nyt",
   "m_137c74dee6a75a": "Hae kohteesta {name}…",
   "m_137cf1370801c1": "Käytössä oleva muisti viimeisten 5 minuutin ajalta, nyt {percent}",
@@ -7835,6 +7836,7 @@
   "m_14809533c2ff8a": "Varmenne uusitaan {when}",
   "m_148188edc67749": "Avainsanat",
   "m_148274cc3999d8": "Nousussa tänään",
+  "m_1483266a34ec68": "Kirjaston kansiot",
   "m_1483a790a24fce": "Kierto vaatii vähintään 1:n osajoukon koon.",
   "m_14856d0844c98c": "Asenna: {name}",
   "m_14858283c66bb4": "1–366 päivää. Toisto on mahdollista suunnitellusta julkaisupäivästä alkaen.",
@@ -9161,6 +9163,10 @@
   "m_17ed36ec4dee87": "Palvelin tallennettu",
   "m_17edf2ea761abe": "Kaatumisvahti päällä",
   "m_17ee18e33e9f74": "Ei oppaan tietoja — ei ohjelmasisältöä",
+  "m_17eedb6cf43b5d": {
+    "one": "{count} kotivideo",
+    "other": "{count} kotivideota"
+  },
   "m_17ef18dd9c282a": "70-luvun paras",
   "m_17efb0007b2076": "12 tunnin välein",
   "m_17f12706e55c3c": "Tumma tausta",

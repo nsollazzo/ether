@@ -7474,6 +7474,7 @@
   "m_1378ab9b1d19fa": "Nothing to set up. It works as installed.",
   "m_1378ffec8e77b5": "Artwork and ratings here come from TMDB. Change how they look under Metadata.",
   "m_13792013765a9c": "Only Show rules are set above. Switch to Hide so only matching titles appear.",
+  "m_137a38502b4f7b": "Folder preview",
   "m_137aedb2f5220f": "Restart now",
   "m_137c74dee6a75a": "Search {name}…",
   "m_137cf1370801c1": "Memory in use over the last 5 minutes, now {percent}",
@@ -7842,6 +7843,7 @@
   "m_14809533c2ff8a": "Certificate renews {when}",
   "m_148188edc67749": "Keywords",
   "m_148274cc3999d8": "Trending Today",
+  "m_1483266a34ec68": "Library folders",
   "m_1483a790a24fce": "Rotation needs a subset size of at least 1.",
   "m_14856d0844c98c": "Install {name}",
   "m_14858283c66bb4": "1–366 days. Playback starts on the scheduled release date.",
@@ -9171,6 +9173,10 @@
   "m_17ed36ec4dee87": "Server saved",
   "m_17edf2ea761abe": "Crash watcher on",
   "m_17ee18e33e9f74": "No guide data — no programming",
+  "m_17eedb6cf43b5d": {
+    "one": "{count} home video",
+    "other": "{count} home videos"
+  },
   "m_17ef18dd9c282a": "Best of the 70s",
   "m_17efb0007b2076": "Every 12 hours",
   "m_17f12706e55c3c": "Dark background",

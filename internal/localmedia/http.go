@@ -15,18 +15,12 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
-// LibraryCreator creates Local folders libraries (internal/libraries).
-type LibraryCreator interface {
-	CreateLocalFolders(ctx context.Context, name string) (core.Library, error)
-}
-
 // HandlerDeps wires the owner API. Identifier and Scanner are wave 2's to
 // supply; both may be nil (preview/rescan then explain themselves).
 // ServiceFunc allows late-bound lookup when Service is nil.
 type HandlerDeps struct {
 	Service       *Service
 	ServiceFunc   func() *Service
-	Libraries     LibraryCreator
 	FolderLibrary func(context.Context, core.LibraryID) error
 	Identifier    Identifier
 	Scanner       Scanner
@@ -38,7 +32,6 @@ type HandlerDeps struct {
 //
 // Routes (relative to the extension mount):
 //
-//	POST /libraries            {name}                      create a Local folders library
 //	POST /roots                {libraryId, path}           add a root
 //	GET  /roots?libraryId=                                 list roots
 //	POST /roots/{id}/edit      {path}                      change the folder
@@ -54,7 +47,6 @@ type HandlerDeps struct {
 func Handler(deps HandlerDeps) *http.ServeMux {
 	h := &handler{deps: deps}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /libraries", h.createLibrary)
 	mux.HandleFunc("POST /roots", h.createRoot)
 	mux.HandleFunc("GET /roots", h.listRoots)
 	mux.HandleFunc("POST /roots/{id}/edit", h.editRoot)
@@ -132,25 +124,6 @@ func queryLibrary(r *http.Request) core.LibraryID {
 func queryInt(r *http.Request, name string) int {
 	n, _ := strconv.Atoi(r.URL.Query().Get(name))
 	return n
-}
-
-func (h *handler) createLibrary(w http.ResponseWriter, r *http.Request) {
-	if h.deps.Libraries == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Libraries are not available"})
-		return
-	}
-	var body struct {
-		Name string `json:"name"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
-	lib, err := h.deps.Libraries.CreateLocalFolders(r.Context(), body.Name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"library": lib})
 }
 
 func (h *handler) createRoot(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,5 @@
 import { t } from "../../i18n";
 import { apiFetch } from "../../lib/api";
-import type { Library } from "./api";
 
 export interface LocalFolderRoot {
   linkMount?: string;
@@ -97,12 +96,6 @@ export interface ServerFolderListing {
 }
 
 export const localFoldersApi = {
-  createLibrary: (name: string) =>
-    apiFetch<{ library: Library }>("/local-folders/libraries", {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    }).then((r) => r.library),
-
   listRoots: (libraryId: number, signal?: AbortSignal) =>
     apiFetch<{ roots: LocalFolderRoot[] }>(
       `/local-folders/roots?${new URLSearchParams({ libraryId: String(libraryId) })}`,

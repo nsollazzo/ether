@@ -7652,6 +7652,7 @@
   "m_1378ab9b1d19fa": "Nada para configurar. Funciona como instalado.",
   "m_1378ffec8e77b5": "Imagens e notas aqui vêm do TMDB. A aparência muda em Metadados.",
   "m_13792013765a9c": "Somente regras Mostrar estão definidas acima. Mude para Ocultar para que apenas os títulos correspondentes apareçam.",
+  "m_137a38502b4f7b": "Prévia das pastas",
   "m_137aedb2f5220f": "Reiniciar agora",
   "m_137c74dee6a75a": "Buscar em {name}…",
   "m_137cf1370801c1": "Memória em uso nos últimos 5 minutos, agora {percent}",
@@ -8028,6 +8029,7 @@
   "m_14809533c2ff8a": "O certificado será renovado {when}",
   "m_148188edc67749": "Palavras-chave",
   "m_148274cc3999d8": "Tendências hoje",
+  "m_1483266a34ec68": "Pastas da biblioteca",
   "m_1483a790a24fce": "O rodízio precisa de um subconjunto com tamanho de pelo menos 1.",
   "m_14856d0844c98c": "Instalar {name}",
   "m_14858283c66bb4": "1 a 366 dias. A reprodução fica disponível na data prevista de lançamento.",
@@ -9385,6 +9387,11 @@
   "m_17ed36ec4dee87": "Servidor salvo",
   "m_17edf2ea761abe": "Monitor de falhas ativado",
   "m_17ee18e33e9f74": "Sem dados de guia — sem programação",
+  "m_17eedb6cf43b5d": {
+    "many": "{count} vídeos caseiros",
+    "one": "{count} vídeo caseiro",
+    "other": "{count} vídeos caseiros"
+  },
   "m_17ef18dd9c282a": "O melhor dos anos 70",
   "m_17efb0007b2076": "A cada 12 horas",
   "m_17f12706e55c3c": "Fundo escuro",

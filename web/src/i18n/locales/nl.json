@@ -7467,6 +7467,7 @@
   "m_1378ab9b1d19fa": "Niets in te stellen. Het werkt zoals geïnstalleerd.",
   "m_1378ffec8e77b5": "Afbeeldingen en cijfers hier komen van TMDB. Het uiterlijk wijzig je bij Metadata.",
   "m_13792013765a9c": "Hierboven staan alleen Tonen-regels ingesteld. Schakel over naar Verbergen zodat alleen overeenkomende titels verschijnen.",
+  "m_137a38502b4f7b": "Mapvoorbeeld",
   "m_137aedb2f5220f": "Nu herstarten",
   "m_137c74dee6a75a": "Zoek in {name}…",
   "m_137cf1370801c1": "Gebruikt geheugen over de afgelopen 5 minuten, nu {percent}",
@@ -7835,6 +7836,7 @@
   "m_14809533c2ff8a": "Certificaat wordt vernieuwd {when}",
   "m_148188edc67749": "Trefwoorden",
   "m_148274cc3999d8": "Trending vandaag",
+  "m_1483266a34ec68": "Bibliotheekmappen",
   "m_1483a790a24fce": "Rotatie vereist een subsetgrootte van minstens 1.",
   "m_14856d0844c98c": "{name} installeren",
   "m_14858283c66bb4": "1–366 dagen. Afspelen kan vanaf de geplande releasedatum.",
@@ -9161,6 +9163,10 @@
   "m_17ed36ec4dee87": "Server opgeslagen",
   "m_17edf2ea761abe": "Crashwatcher aan",
   "m_17ee18e33e9f74": "Geen gidsgegevens — geen programmering",
+  "m_17eedb6cf43b5d": {
+    "one": "{count} homevideo",
+    "other": "{count} homevideo’s"
+  },
   "m_17ef18dd9c282a": "Het beste van de jaren 70",
   "m_17efb0007b2076": "Elke 12 uur",
   "m_17f12706e55c3c": "Donkere achtergrond",

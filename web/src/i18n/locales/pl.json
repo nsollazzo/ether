@@ -7839,6 +7839,7 @@
   "m_1378ab9b1d19fa": "Nie ma nic do skonfigurowania. Działa tak, jak został zainstalowany.",
   "m_1378ffec8e77b5": "Grafika i oceny są z TMDB. Wygląd zmienisz w Metadanych.",
   "m_13792013765a9c": "Powyżej ustawiono tylko reguły Pokaż. Przełącz na Ukryj, aby pojawiały się tylko pasujące tytuły.",
+  "m_137a38502b4f7b": "Podgląd folderów",
   "m_137aedb2f5220f": "Uruchom ponownie teraz",
   "m_137c74dee6a75a": "Szukaj w {name}…",
   "m_137cf1370801c1": "Użycie pamięci w ostatnich 5 minutach, teraz {percent}",
@@ -8223,6 +8224,7 @@
   "m_14809533c2ff8a": "Odnowienie certyfikatu: {when}",
   "m_148188edc67749": "Słowa kluczowe",
   "m_148274cc3999d8": "Trendy dzisiaj",
+  "m_1483266a34ec68": "Foldery biblioteki",
   "m_1483a790a24fce": "Rotacja wymaga podzbioru o rozmiarze co najmniej 1.",
   "m_14856d0844c98c": "Zainstaluj: {name}",
   "m_14858283c66bb4": "1–366 dni. Odtwarzanie jest możliwe od zaplanowanej daty premiery.",
@@ -9611,6 +9613,12 @@
   "m_17ed36ec4dee87": "Zapisano serwer",
   "m_17edf2ea761abe": "Strażnik awarii włączony",
   "m_17ee18e33e9f74": "Brak danych przewodnika — brak programu",
+  "m_17eedb6cf43b5d": {
+    "few": "{count} nagrania domowe",
+    "many": "{count} nagrań domowych",
+    "one": "{count} nagranie domowe",
+    "other": "{count} nagrań domowych"
+  },
   "m_17ef18dd9c282a": "Najlepsze z lat 70",
   "m_17efb0007b2076": "Co 12 godzin",
   "m_17f12706e55c3c": "Ciemne tło",

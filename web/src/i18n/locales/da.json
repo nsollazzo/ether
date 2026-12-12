@@ -7467,6 +7467,7 @@
   "m_1378ab9b1d19fa": "Intet at sætte op. Det virker, som det er installeret.",
   "m_1378ffec8e77b5": "Billeder og vurderinger her kommer fra TMDB. Skift udseendet under Metadata.",
   "m_13792013765a9c": "Kun Vis-regler er angivet ovenfor. Skift til Skjul, så kun matchende titler vises.",
+  "m_137a38502b4f7b": "Mappeforhåndsvisning",
   "m_137aedb2f5220f": "Genstart nu",
   "m_137c74dee6a75a": "Søg i {name}…",
   "m_137cf1370801c1": "Hukommelse i brug de seneste 5 minutter, nu {percent}",
@@ -7835,6 +7836,7 @@
   "m_14809533c2ff8a": "Certifikatet fornyes {when}",
   "m_148188edc67749": "Nøgleord",
   "m_148274cc3999d8": "Trending i dag",
+  "m_1483266a34ec68": "Biblioteksmapper",
   "m_1483a790a24fce": "Rotation kræver en delmængdestørrelse på mindst 1.",
   "m_14856d0844c98c": "Installer {name}",
   "m_14858283c66bb4": "1–366 dage. Afspilning er tilgængelig fra den planlagte udgivelsesdato.",
@@ -9161,6 +9163,10 @@
   "m_17ed36ec4dee87": "Server gemt",
   "m_17edf2ea761abe": "Nedbrudsovervågning til",
   "m_17ee18e33e9f74": "Ingen guidedata – intet program",
+  "m_17eedb6cf43b5d": {
+    "one": "{count} hjemmevideo",
+    "other": "{count} hjemmevideoer"
+  },
   "m_17ef18dd9c282a": "Bedste fra 70'erne",
   "m_17efb0007b2076": "Hver 12. time",
   "m_17f12706e55c3c": "Mørk baggrund",

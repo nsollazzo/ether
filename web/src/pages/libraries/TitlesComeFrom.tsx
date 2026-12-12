@@ -1,10 +1,9 @@
 import { Folder } from "lucide-react";
 import { FolderSourceBrowser } from "./FolderSourceBrowser";
 import { FolderSourceRows } from "./FolderSourceRows";
-import { localFoldersApi } from "./localFoldersApi";
 import { ArrReleasePolicy } from "./ArrReleasePolicy";
 import { LibraryListSourceFields, libraryListSourceID } from "./LibraryListSource";
-import { isSourceComplete } from "../../lib/rules";
+import { isSourceComplete, newSourceFromDescriptor } from "../../lib/rules";
 import type { Source } from "../../lib/contract";
 import { sourceName, sourceLabel, tvdbSourceError } from "./CatalogueSources";
 import {
@@ -32,12 +31,16 @@ export function TitlesComeFrom({
   onChange,
   children,
   onFoldersChanged,
+  folders = [],
+  onFolderPaths,
 }: {
   library: Library;
   sources: string[];
   onChange: (sources: string[]) => void;
   children?: ReactNode;
   onFoldersChanged?: () => void;
+  folders?: string[];
+  onFolderPaths?: (paths: string[]) => void;
 }) {
   const pluginCatalogue =
     library.source === "plugin" && Boolean(library.kind?.library.catalogueField);
@@ -47,6 +50,15 @@ export function TitlesComeFrom({
   );
   const [browsing, setBrowsing] = useState(false);
   const [draft, setDraft] = useState<string[] | null>(null);
+  const [pending, setPending] = useState<string[]>([]);
+  const editing = draft !== null;
+  const picker = useAsync(
+    (signal) =>
+      editing
+        ? librariesApi.catalogueSources(signal, { picker: true, librarySources: pluginCatalogue })
+        : Promise.resolve(undefined),
+    [editing, pluginCatalogue],
+  );
   const [edited, setEdited] = useState<Record<string, Source>>({});
   const busy = false;
   const [syncing, setSyncing] = useState(false);
@@ -89,7 +101,7 @@ export function TitlesComeFrom({
       ? t("Manage {app}", { app: plugin.owner })
       : t("Manage in Integrations");
   const mediaType = String(library.mediaType ?? "movie");
-  const canHaveFolders = library.source === "builtin" || library.source === "catalogue";
+  const canHaveFolders = !!onFolderPaths;
   const fixed = (id: string) =>
     library.source === "builtin" && id === (mediaType === "show" ? "tmdb-tv" : "tmdb-movies");
   const close = () => {
@@ -98,6 +110,7 @@ export function TitlesComeFrom({
   };
   const save = () => {
     if (draft) {
+      onFolderPaths?.(pending);
       onChange(draft.map((id) => (edited[id] ? libraryListSourceID(mediaType, edited[id]) : id)));
       setEdited({});
       setDraft(null);
@@ -170,6 +183,7 @@ export function TitlesComeFrom({
                   variant="outline"
                   onClick={() => {
                     setEdited({});
+                    setPending(folders);
                     setDraft([...ids]);
                   }}
                 >
@@ -223,6 +237,21 @@ export function TitlesComeFrom({
             onChanged={onFoldersChanged}
           />
         ) : null}
+        {folders.map((path) => (
+          <SettingsRow
+            key={path}
+            title={path}
+            control={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onFolderPaths?.(folders.filter((value) => value !== path))}
+              >
+                {t("Remove")}
+              </Button>
+            }
+          />
+        ))}
         {children}
       </SettingsSection>
       {draft ? (
@@ -239,7 +268,7 @@ export function TitlesComeFrom({
                 disabled={
                   busy ||
                   browsing ||
-                  !draft.length ||
+                  (!draft.length && !pending.length) ||
                   draft.some((id) => edited[id] && !isSourceComplete(edited[id]))
                 }
                 onClick={() => void save()}
@@ -254,13 +283,17 @@ export function TitlesComeFrom({
               submitLabel={t("Add folder")}
               onClose={() => setBrowsing(false)}
               onSave={async (path) => {
-                const root = await localFoldersApi.createRoot(library.id, path);
-                const id = `folder:${root.id}`;
-                setDraft((current) =>
-                  current && !current.includes(id) ? [...current, id] : current,
-                );
-                await registry.reload();
-                onFoldersChanged?.();
+                if (
+                  !pending.includes(path) &&
+                  !registry.data?.some(
+                    (source) =>
+                      source.group === "folder" &&
+                      draft.includes(source.id) &&
+                      source.name === path,
+                  )
+                ) {
+                  setPending([...pending, path]);
+                }
               }}
             />
           ) : (
@@ -270,6 +303,19 @@ export function TitlesComeFrom({
                   <Folder size={16} /> {t("Folder on this server")}
                 </Button>
               ) : null}
+              {pending.map((path) => (
+                <label
+                  key={path}
+                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4"
+                >
+                  <Folder size={18} />
+                  <Checkbox
+                    checked
+                    onChange={() => setPending(pending.filter((item) => item !== path))}
+                  />
+                  {path}
+                </label>
+              ))}
               {draft
                 .filter((id) => id.startsWith("folder:"))
                 .map((id) => (
@@ -284,7 +330,7 @@ export function TitlesComeFrom({
               {registry.error ? (
                 <ErrorPanel error={registry.error} onRetry={() => void registry.reload()} />
               ) : null}
-              {registry.data
+              {(picker.data ?? registry.data)
                 ?.filter((source) =>
                   pluginCatalogue
                     ? source.selectable &&
@@ -308,13 +354,22 @@ export function TitlesComeFrom({
                     <Checkbox
                       disabled={busy || fixed(source.id)}
                       checked={draft.includes(source.id)}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        if (e.target.checked && source.descriptor && !edited[source.id]) {
+                          setEdited({
+                            ...edited,
+                            [source.id]: newSourceFromDescriptor(
+                              source.descriptor,
+                              mediaType === "show" ? "show" : "movie",
+                            ),
+                          });
+                        }
                         setDraft(
                           e.target.checked
                             ? [...draft, source.id]
                             : draft.filter((id) => id !== source.id),
-                        )
-                      }
+                        );
+                      }}
                     />
                     <span>
                       <span className="block font-medium">{sourceName(source)}</span>
@@ -329,12 +384,16 @@ export function TitlesComeFrom({
                     </span>
                   </label>
                 ))}
-              {attached.map((source) =>
-                source.parameters && draft.includes(source.id) ? (
+              {[
+                ...attached,
+                ...(picker.data ?? []).filter((source) => source.descriptor && !source.parameters),
+              ].map((source) => {
+                const fields = edited[source.id] ?? source.parameters;
+                return fields && draft.includes(source.id) ? (
                   <div key={source.id} className="space-y-2">
                     <LibraryListSourceFields
                       choice={source}
-                      source={edited[source.id] ?? source.parameters}
+                      source={fields}
                       type={mediaType === "show" ? "show" : "movie"}
                       onChange={(next) => setEdited({ ...edited, [source.id]: next })}
                     />
@@ -346,14 +405,15 @@ export function TitlesComeFrom({
                       {t("Remove")}
                     </Button>
                   </div>
-                ) : null,
-              )}
+                ) : null;
+              })}
               {registry.data
                 ? draft
                     .filter(
                       (id) =>
                         !id.startsWith("folder:") &&
-                        !registry.data?.some((source) => source.id === id),
+                        !registry.data?.some((source) => source.id === id) &&
+                        !picker.data?.some((source) => source.id === id),
                     )
                     .map((id) => (
                       <label

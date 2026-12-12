@@ -7652,6 +7652,7 @@
   "m_1378ab9b1d19fa": "Nada que configurar. Funciona tal como se instala.",
   "m_1378ffec8e77b5": "Las imágenes y notas de aquí vienen de TMDB. Cámbialas en Metadatos.",
   "m_13792013765a9c": "Arriba solo hay reglas Mostrar. Cambia a Ocultar para que solo aparezcan los títulos que coincidan.",
+  "m_137a38502b4f7b": "Vista previa de carpetas",
   "m_137aedb2f5220f": "Reiniciar ahora",
   "m_137c74dee6a75a": "Buscar en {name}…",
   "m_137cf1370801c1": "Memoria en uso en los últimos 5 minutos, ahora {percent}",
@@ -8028,6 +8029,7 @@
   "m_14809533c2ff8a": "El certificado se renueva {when}",
   "m_148188edc67749": "Palabras clave",
   "m_148274cc3999d8": "Tendencia actual",
+  "m_1483266a34ec68": "Carpetas de la biblioteca",
   "m_1483a790a24fce": "La rotación necesita un subconjunto de al menos 1.",
   "m_14856d0844c98c": "Instalar {name}",
   "m_14858283c66bb4": "1–366 días. La reproducción está disponible desde la fecha de estreno prevista.",
@@ -9385,6 +9387,11 @@
   "m_17ed36ec4dee87": "Servidor guardado",
   "m_17edf2ea761abe": "Vigilante de fallos activo",
   "m_17ee18e33e9f74": "Sin datos de guía: sin programación",
+  "m_17eedb6cf43b5d": {
+    "many": "{count} vídeos caseros",
+    "one": "{count} vídeo casero",
+    "other": "{count} vídeos caseros"
+  },
   "m_17ef18dd9c282a": "Lo mejor de los 70",
   "m_17efb0007b2076": "Cada 12 horas",
   "m_17f12706e55c3c": "Fondo oscuro",

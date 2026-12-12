@@ -2,8 +2,13 @@ import { Button, Input } from "@braedonsaunders/appkit-ui";
 import { ArrowUp, ChevronRight, Folder } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MutationError } from "../../components/feedback";
-import { t } from "../../i18n";
-import { localFoldersApi, type ServerFolderListing } from "./localFoldersApi";
+import { t, tn } from "../../i18n";
+import { formatNumber } from "../../lib/format";
+import {
+  localFoldersApi,
+  type LocalPreviewCounts,
+  type ServerFolderListing,
+} from "./localFoldersApi";
 
 function ServerFolderBrowser({
   listing,
@@ -103,6 +108,8 @@ export function FolderSourceBrowser({
   const [listing, setListing] = useState<ServerFolderListing | null>(null);
   const [pathDraft, setPathDraft] = useState(initialPath);
   const [browseBusy, setBrowseBusy] = useState(false);
+  const [preview, setPreview] = useState<{ path: string; counts: LocalPreviewCounts } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -126,6 +133,20 @@ export function FolderSourceBrowser({
   }, [initialPath]);
 
   const chosen = pathDraft.trim() || listing?.path || "";
+
+  const previewFolder = async () => {
+    setPreviewing(true);
+    setError(null);
+    try {
+      const counts = await localFoldersApi.preview(chosen);
+      setPreview({ path: chosen, counts });
+    } catch (error) {
+      setError(error);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+  const counts = preview?.path === chosen ? preview.counts : undefined;
 
   const submit = async () => {
     if (!chosen) return;
@@ -151,9 +172,37 @@ export function FolderSourceBrowser({
         pathDraft={pathDraft}
         onPathDraft={setPathDraft}
       />
+      {counts ? (
+        <p role="status" aria-label={t("Folder preview")} className="text-sm text-fg-muted">
+          {[
+            tn(counts.movies, "{count} movie", "{count} movies", {
+              count: formatNumber(counts.movies, 0),
+            }),
+            tn(counts.shows, "{count} show", "{count} shows", {
+              count: formatNumber(counts.shows, 0),
+            }),
+            tn(counts.needsLook, "{count} file not matched", "{count} files not matched", {
+              count: formatNumber(counts.needsLook, 0),
+            }),
+            tn(counts.personal, "{count} home video", "{count} home videos", {
+              count: formatNumber(counts.personal, 0),
+            }),
+            tn(counts.unreadable, "{count} unreadable file", "{count} unreadable files", {
+              count: formatNumber(counts.unreadable, 0),
+            }),
+          ].join(" · ")}
+        </p>
+      ) : null}
       <div className="flex justify-between gap-2">
         <Button variant="ghost" disabled={saving} onClick={onClose}>
           {t("Back")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={saving || previewing || browseBusy || !chosen}
+          onClick={() => void previewFolder()}
+        >
+          {t("Preview")}
         </Button>
         <Button disabled={saving || browseBusy || !chosen} onClick={() => void submit()}>
           {submitLabel}

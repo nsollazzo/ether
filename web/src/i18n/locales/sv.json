@@ -7467,6 +7467,7 @@
   "m_1378ab9b1d19fa": "Inget att ställa in. Det fungerar som det är installerat.",
   "m_1378ffec8e77b5": "Bilder och betyg här kommer från TMDB. Utseendet ändras under Metadata.",
   "m_13792013765a9c": "Endast Visa-regler är angivna ovan. Växla till Dölj så att bara matchande titlar visas.",
+  "m_137a38502b4f7b": "Förhandsgranskning av mappar",
   "m_137aedb2f5220f": "Starta om nu",
   "m_137c74dee6a75a": "Sök i {name}…",
   "m_137cf1370801c1": "Minne i bruk de senaste 5 minuterna, nu {percent}",
@@ -7835,6 +7836,7 @@
   "m_14809533c2ff8a": "Certifikatet förnyas {when}",
   "m_148188edc67749": "Nyckelord",
   "m_148274cc3999d8": "Trendigt idag",
+  "m_1483266a34ec68": "Biblioteksmappar",
   "m_1483a790a24fce": "Rotationen kräver en delmängdsstorlek på minst 1.",
   "m_14856d0844c98c": "Installera {name}",
   "m_14858283c66bb4": "1–366 dagar. Uppspelning är tillgänglig från det planerade lanseringsdatumet.",
@@ -9161,6 +9163,10 @@
   "m_17ed36ec4dee87": "Servern sparades",
   "m_17edf2ea761abe": "Krashbevakare på",
   "m_17ee18e33e9f74": "Ingen guidedata — inget program",
+  "m_17eedb6cf43b5d": {
+    "one": "{count} hemvideo",
+    "other": "{count} hemvideor"
+  },
   "m_17ef18dd9c282a": "70-talets bästa",
   "m_17efb0007b2076": "Var 12:e timme",
   "m_17f12706e55c3c": "Mörk bakgrund",

@@ -382,7 +382,7 @@ func (s *Service) CreateLocalFolders(ctx context.Context, name string, p core.Pr
 		return core.Library{}, err
 	}
 	lib := core.Library{
-		ID: id, Key: key, Name: name, Source: core.LibraryLocalFolders,
+		ID: id, Key: key, Name: name, Source: core.LibraryCatalog, Sources: []string{},
 		Present: p, Sort: int(id),
 	}
 	for _, option := range options {
@@ -625,7 +625,7 @@ func (s *Service) SetRules(ctx context.Context, id core.LibraryID, rules []core.
 		return err
 	}
 	pinnedType := ""
-	if lib.IsPluginBacked() || lib.Source == core.LibraryLocalFolders {
+	if lib.IsPluginBacked() || lib.HasFolderSources() || lib.FolderOnly() {
 		pinnedType = "mixed"
 	}
 	switch {

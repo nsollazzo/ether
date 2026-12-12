@@ -60,7 +60,6 @@ type Service struct {
 	// (see refreshCountsMaybe). A missing key means "unknown", which
 	// recounts at the next apply.
 	countMu           sync.Mutex
-	ownershipMu       sync.RWMutex
 	appliedSinceCount map[int64]int64
 }
 
@@ -263,15 +262,13 @@ func timeNano(t time.Time) int64 {
 
 // --- Roots ---
 
-// CreateRoot adds a folder to a Local folders library. The path is stored
+// CreateRoot adds a folder source to a library. The path is stored
 // as entered.
 func (s *Service) CreateRoot(ctx context.Context, libraryID core.LibraryID, rootPath string) (Root, error) {
 	return s.createRoot(ctx, libraryID, rootPath, nil)
 }
 
 func (s *Service) createRoot(ctx context.Context, libraryID core.LibraryID, rootPath string, validateLibrary func(context.Context, core.LibraryID) error) (Root, error) {
-	s.ownershipMu.RLock()
-	defer s.ownershipMu.RUnlock()
 	if validateLibrary != nil {
 		if err := validateLibrary(ctx, libraryID); err != nil {
 			return Root{}, err
@@ -378,16 +375,6 @@ func (s *Service) GetRoot(ctx context.Context, id int64) (Root, error) {
 	return r, err
 }
 
-// HasRoots is an indexed existence check for a library source.
-func (s *Service) HasRoots(ctx context.Context, libraryID core.LibraryID) (bool, error) {
-	var one int
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM local_roots WHERE library_id=? LIMIT 1`, libraryID).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 // ListRoots lists roots, optionally for one library (0 = all).
 func (s *Service) ListRoots(ctx context.Context, libraryID core.LibraryID) ([]Root, error) {
 	q := `SELECT ` + rootCols + ` FROM local_roots`
@@ -468,8 +455,6 @@ func (s *Service) SetLinkMount(ctx context.Context, id int64, path string) error
 // RemoveRoot deletes Ether's rows for a root. It never touches files on
 // disk. confirm must be true (the owner API passes ?confirm=1).
 func (s *Service) RemoveRoot(ctx context.Context, id int64, confirm bool) error {
-	s.ownershipMu.RLock()
-	defer s.ownershipMu.RUnlock()
 	if !confirm {
 		return ErrConfirmNeeded
 	}

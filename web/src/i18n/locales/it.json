@@ -7652,6 +7652,7 @@
   "m_1378ab9b1d19fa": "Niente da configurare. Funziona così com'è.",
   "m_1378ffec8e77b5": "Immagini e voti qui arrivano da TMDB. L’aspetto si cambia in Metadati.",
   "m_13792013765a9c": "Sopra sono impostate solo regole Mostra. Passa a Nascondi per mostrare solo i titoli corrispondenti.",
+  "m_137a38502b4f7b": "Anteprima cartelle",
   "m_137aedb2f5220f": "Riavvia ora",
   "m_137c74dee6a75a": "Cerca in {name}…",
   "m_137cf1370801c1": "Memoria in uso negli ultimi 5 minuti, ora {percent}",
@@ -8028,6 +8029,7 @@
   "m_14809533c2ff8a": "Il certificato si rinnova {when}",
   "m_148188edc67749": "Parole chiave",
   "m_148274cc3999d8": "Di tendenza oggi",
+  "m_1483266a34ec68": "Cartelle della libreria",
   "m_1483a790a24fce": "La rotazione richiede un sottoinsieme di almeno 1 elemento.",
   "m_14856d0844c98c": "Installa {name}",
   "m_14858283c66bb4": "1–366 giorni. La riproduzione è disponibile dalla data di uscita prevista.",
@@ -9385,6 +9387,11 @@
   "m_17ed36ec4dee87": "Server salvato",
   "m_17edf2ea761abe": "Controllo arresti anomali attivo",
   "m_17ee18e33e9f74": "Nessun dato della guida: nessuna programmazione",
+  "m_17eedb6cf43b5d": {
+    "many": "{count} video personali",
+    "one": "{count} video personale",
+    "other": "{count} video personali"
+  },
   "m_17ef18dd9c282a": "Il meglio degli anni '70",
   "m_17efb0007b2076": "Ogni 12 ore",
   "m_17f12706e55c3c": "Sfondo scuro",

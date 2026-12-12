@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	_ "github.com/braedonsaunders/ether/internal/favorites"
+	_ "github.com/braedonsaunders/ether/internal/libraries"
 	_ "github.com/braedonsaunders/ether/internal/state" // Personal watch ranks share the watch-state transaction.
 	"github.com/braedonsaunders/ether/internal/store"
 )
@@ -30,7 +31,9 @@ const (
 func init() {
 	store.RegisterAfter("localmedia", "libraries", "state", "favorites")
 	store.Register("localmedia", 14, `UPDATE libraries SET source='catalogue', sources=(
-  SELECT json_group_array('folder:' || CAST(r.id AS TEXT)) FROM local_roots r WHERE r.library_id=libraries.id
+  SELECT json_group_array(folder) FROM (
+   SELECT 'folder:' || CAST(r.id AS TEXT) AS folder FROM local_roots r WHERE r.library_id=libraries.id ORDER BY r.id
+  )
  ) WHERE source='local-folders';
  UPDATE libraries SET sources=CASE WHEN media_type='show' THEN '["tmdb-tv"]' ELSE '["tmdb-movies"]' END
  WHERE source='catalogue' AND media_type IN ('movie','show') AND sources='[]';

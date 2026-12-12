@@ -3344,24 +3344,6 @@ export function createFakeServer(opts: FakeOptions = {}) {
           ...sources,
         ];
     },
-    createLibraryRecord: (name: string) => {
-      const id = Math.max(0, ...mockLibs.map((l) => Number(l.id))) + 1;
-      const lib: Record<string, unknown> = {
-        id,
-        key: `lf-${id}`,
-        name,
-        source: "local-folders",
-        mediaType: "",
-        sources: [],
-        present: {},
-        sort: id,
-        hidden: false,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      mockLibs.push(lib);
-      return hydrateLib(lib);
-    },
   });
   function matchesCollectionScope(title: FakeTitle, scope: string): boolean {
     if (title.contentKind)
@@ -4375,6 +4357,13 @@ export function createFakeServer(opts: FakeOptions = {}) {
           Object.assign(lib, b);
         }
         if (b.cardShape === "") delete lib.cardShape;
+        if (Array.isArray(b.folderPaths)) {
+          for (const path of b.folderPaths)
+            localFolders.handle("POST", ["local-folders", "roots"], url, {
+              libraryId: lib.id,
+              path,
+            });
+        }
         return json(hydrateLib(lib));
       }
       if (method === "DELETE") {
