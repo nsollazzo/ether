@@ -49,7 +49,9 @@ func (i *instance) meta(w http.ResponseWriter, r *http.Request) {
 		meta["trailers"] = trailers
 		meta["trailerStreams"] = streams
 	}
-	if typ == "series" {
+	if typ == "series" && key.IsLocalFileKey() {
+		meta["videos"] = []map[string]any{{"id": rawID, "title": title.Title, "season": 1, "episode": 1}}
+	} else if typ == "series" {
 		videos := make([]map[string]any, 0)
 		for offset := 0; ; {
 			page, e := i.host.Experience.Children(r.Context(), viewer, device, key, frontend.ItemQuery{Offset: offset, Limit: 500, Recursive: true})

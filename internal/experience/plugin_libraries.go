@@ -283,6 +283,9 @@ func (c *pluginCursorCache) dropOffset(key pluginCursorKey) {
 }
 
 func filterMediaType(lib core.Library) core.MediaType {
+	if lib.MediaType == core.TypeHomeVideo {
+		return ""
+	}
 	if lib.FolderOnly() {
 		return lib.MediaType
 	}
@@ -319,8 +322,8 @@ func (s *Service) publishedLibrary(ctx context.Context, lib core.Library) (core.
 			return s.presentLibrary(lib.Present, filterMediaType(lib))
 		}
 
-		mt, native, ok := s.presentLibrary(lib.Present, lib.MediaType)
-		if ok && lib.MediaType == "" {
+		mt, native, ok := s.presentLibrary(lib.Present, filterMediaType(lib))
+		if ok && filterMediaType(lib) == "" {
 			mt = ""
 		}
 		return mt, native, ok
@@ -500,7 +503,7 @@ func (s *Service) storedViews(ctx context.Context, v *core.User) ([]frontend.Vie
 				}
 			}
 			view.Tabs = libraryTabsToViewTabs(srcTabs, defaultCatalogueSortIDs, true)
-			if lib.FolderOnly() {
+			if lib.HasFolderSources() {
 				view.ListLevels = []string{"folder"}
 				view.KindLevels = []core.KindLevelView{
 					{Key: "folder", Label: "Folders", Media: core.MediaClassVideo, Role: string(core.MediaRoleCollection)},

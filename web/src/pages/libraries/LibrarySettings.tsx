@@ -1,5 +1,5 @@
 import { PluginFailureDetails } from "../../components/PluginFailure";
-import { LibrarySourceIcon, sourceLabel } from "./CatalogueSources";
+import { LibrarySourceIcon } from "./CatalogueSources";
 import {
   Badge,
   Button,
@@ -146,7 +146,7 @@ function previewPresent(resolved: ResolvedPresentations, switches: AppSwitchPatc
 }
 
 function libraryKindValue(lib: Library): string {
-  if (lib.source === "local-folders") return t("Local folders");
+  if (lib.mediaType === "home-video") return t("Home videos");
   if (lib.pluginId && lib.kindKey) {
     const kind = lib.kind?.label?.trim() || lib.kindKey || lib.name;
     const plugin = lib.pluginName?.trim() || lib.pluginId?.trim() || "";
@@ -629,7 +629,6 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
   const adapterOnly = Boolean(draft.presentApps.adapterOnly);
   const attachedSources =
     registry.data?.filter((source) => draft.sources.includes(source.id)) ?? [];
-  const sourceNames = attachedSources.map(sourceLabel);
   const hierarchy = formatCatalogueHierarchy(library);
   const loadInProgress = attachedSources.some(
     ({ group, health }) => group !== "arr" && health === "loading",
@@ -680,8 +679,12 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
         }
         body.presentApps = patch;
       }
-      if (JSON.stringify(draft.sources) !== JSON.stringify(stored.sources))
-        body.sources = draft.sources;
+      const catalogue = (ids: string[]) => ids.filter((id) => !id.startsWith("folder:"));
+      if (JSON.stringify(catalogue(draft.sources)) !== JSON.stringify(catalogue(stored.sources)))
+        body.sources = [
+          ...catalogue(draft.sources),
+          ...stored.sources.filter((id) => id.startsWith("folder:")),
+        ];
       if (draft.collectionId !== stored.collectionId) body.collectionId = draft.collectionId;
       if (draft.metadataSource !== stored.metadataSource)
         body.metadataSource = draft.metadataSource;
@@ -713,42 +716,41 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
     <>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
-          {library.source !== "local-folders" ? (
-            <TitlesComeFrom
-              library={library}
-              sources={draft.sources}
-              onChange={(sources) => setDraft({ ...draft, sources })}
-            >
-              {library.source === "collection" ? (
-                <SettingsRow
-                  title={t("Collection")}
-                  description={
-                    collectionSources.data?.find((c) => c.id === draft.collectionId)?.name ??
-                    t("Collection")
-                  }
-                  control={
-                    <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                      {t("Change")}
-                    </Button>
-                  }
-                />
-              ) : null}
-              {library.source !== "plugin" ? (
-                <SettingsRow
-                  title={t("Details from")}
+          <TitlesComeFrom
+            library={library}
+            sources={draft.sources}
+            onFoldersChanged={onSaved}
+            onChange={(sources) => setDraft({ ...draft, sources })}
+          >
+            {library.source === "collection" ? (
+              <SettingsRow
+                title={t("Collection")}
+                description={
+                  collectionSources.data?.find((c) => c.id === draft.collectionId)?.name ??
+                  t("Collection")
+                }
+                control={
+                  <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                    {t("Change")}
+                  </Button>
+                }
+              />
+            ) : null}
+            {library.source !== "plugin" ? (
+              <SettingsRow
+                title={t("Details from")}
 
-                  control={
-                    <LibraryMetadataSource
-                      mediaType={library.mediaType}
-                      value={draft.metadataSource}
-                      onChange={(metadataSource) => setDraft({ ...draft, metadataSource })}
-                      disabled={saving}
-                    />
-                  }
-                />
-              ) : null}
-            </TitlesComeFrom>
-          ) : null}
+                control={
+                  <LibraryMetadataSource
+                    mediaType={library.mediaType}
+                    value={draft.metadataSource}
+                    onChange={(metadataSource) => setDraft({ ...draft, metadataSource })}
+                    disabled={saving}
+                  />
+                }
+              />
+            ) : null}
+          </TitlesComeFrom>
           <SettingsSection title={t("Basics")}>
             <SettingsRow
               title={t("Name")}
@@ -798,7 +800,7 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
           ) : null}
           {!resolvedPresentations.adapterOnly &&
           library.hasVideo &&
-          library.source !== "local-folders" ? (
+          library.mediaType !== "home-video" ? (
             <LibraryReleasesSection library={library} />
           ) : null}
           {library.source === "plugin" && library.kind?.sync?.mode !== "push" ? (
@@ -822,8 +824,7 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
           {library.source === "builtin" ||
           library.source === "catalogue" ||
           library.source === "collection" ||
-          library.source === "plugin" ||
-          library.source === "local-folders" ? (
+          library.source === "plugin" ? (
             <SettingsSection title={t("Remove")}>
               <SettingsRow
                 title={t("Delete this library")}
@@ -892,12 +893,6 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
               <LevelBadge label={guard ? t("Needs review") : undefined} level={summaryHealth} />
             </div>
           ) : null}
-          <p className="mt-4 text-sm text-fg-muted">
-            {t("Titles from: {sources}", {
-              sources:
-                library.source === "local-folders" ? t("Local folders") : sourceNames.join(", "),
-            })}
-          </p>
           <p className="mt-3 text-sm text-fg-muted">
             {draft.hidden
               ? t("Hidden from apps")

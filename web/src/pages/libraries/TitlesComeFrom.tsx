@@ -1,3 +1,7 @@
+import { Folder } from "lucide-react";
+import { FolderSourceBrowser } from "./FolderSourceBrowser";
+import { FolderSourceRows } from "./FolderSourceRows";
+import { localFoldersApi } from "./localFoldersApi";
 import { ArrReleasePolicy } from "./ArrReleasePolicy";
 import { LibraryListSourceFields, libraryListSourceID } from "./LibraryListSource";
 import { isSourceComplete } from "../../lib/rules";
@@ -27,11 +31,13 @@ export function TitlesComeFrom({
   sources,
   onChange,
   children,
+  onFoldersChanged,
 }: {
   library: Library;
   sources: string[];
   onChange: (sources: string[]) => void;
   children?: ReactNode;
+  onFoldersChanged?: () => void;
 }) {
   const pluginCatalogue =
     library.source === "plugin" && Boolean(library.kind?.library.catalogueField);
@@ -39,12 +45,14 @@ export function TitlesComeFrom({
     (signal) => librariesApi.catalogueSources(signal, { librarySources: pluginCatalogue }),
     [JSON.stringify(sources), pluginCatalogue],
   );
+  const [browsing, setBrowsing] = useState(false);
   const [draft, setDraft] = useState<string[] | null>(null);
   const [edited, setEdited] = useState<Record<string, Source>>({});
   const busy = false;
   const [syncing, setSyncing] = useState(false);
   const ids = sources;
-  const attached = registry.data?.filter((source) => ids.includes(source.id)) ?? [];
+  const attached =
+    registry.data?.filter((source) => source.group !== "folder" && ids.includes(source.id)) ?? [];
   const failedAttached = attached.filter((source) => Boolean(source.lastError));
   // A list cut off at its "Titles per list" limit is never silent.
   const cappedAttached = attached.filter(
@@ -52,7 +60,7 @@ export function TitlesComeFrom({
   );
   const plugin = ids.length === 1 ? attached[0] : undefined;
   const arr = ids.some((id) => id.startsWith("arr:"));
-  const arrSource = arr ? attached[0] : undefined;
+  const arrSource = attached.find((source) => source.group === "arr");
   const refreshable = arrSource || attached.some((source) => source.parameters);
   const arrRunning = arrSource?.health === "loading";
   const listPending = attached.some((source) => source.parameters && source.health === "unknown");
@@ -81,6 +89,13 @@ export function TitlesComeFrom({
       ? t("Manage {app}", { app: plugin.owner })
       : t("Manage in Integrations");
   const mediaType = String(library.mediaType ?? "movie");
+  const canHaveFolders = library.source === "builtin" || library.source === "catalogue";
+  const fixed = (id: string) =>
+    library.source === "builtin" && id === (mediaType === "show" ? "tmdb-tv" : "tmdb-movies");
+  const close = () => {
+    setDraft(null);
+    setBrowsing(false);
+  };
   const save = () => {
     if (draft) {
       onChange(draft.map((id) => (edited[id] ? libraryListSourceID(mediaType, edited[id]) : id)));
@@ -125,20 +140,20 @@ export function TitlesComeFrom({
                       : undefined
                 }
               />
-            ) : (
-              t("Choose sources for this library.")
-            )
+            ) : undefined
           }
           control={
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {ids.map((id) => {
-                const source = registry.data?.find((item) => item.id === id);
-                return (
-                  <Badge key={id} variant={source?.lastError ? "warning" : "secondary"}>
-                    {source ? sourceLabel(source) : t("Unavailable")}
-                  </Badge>
-                );
-              })}
+              {ids
+                .filter((id) => !id.startsWith("folder:"))
+                .map((id) => {
+                  const source = registry.data?.find((item) => item.id === id);
+                  return (
+                    <Badge key={id} variant={source?.lastError ? "warning" : "secondary"}>
+                      {source ? sourceLabel(source) : t("Unavailable")}
+                    </Badge>
+                  );
+                })}
               {refreshable ? (
                 <Button
                   size="sm"
@@ -149,9 +164,7 @@ export function TitlesComeFrom({
                   {syncing || arrRunning ? t("Syncing…") : t("Sync now")}
                 </Button>
               ) : null}
-              {!arr &&
-              library.source !== "builtin" &&
-              (library.source !== "plugin" || pluginCatalogue) ? (
+              {canHaveFolders || pluginCatalogue ? (
                 <Button
                   size="sm"
                   variant="outline"
@@ -203,21 +216,29 @@ export function TitlesComeFrom({
             ))}
           </div>
         ) : null}
+        {canHaveFolders ? (
+          <FolderSourceRows
+            libraryId={library.id}
+            sources={library.sources ?? []}
+            onChanged={onFoldersChanged}
+          />
+        ) : null}
         {children}
       </SettingsSection>
       {draft ? (
         <Drawer
           open
-          onClose={() => setDraft(null)}
+          onClose={close}
           title={t("Titles come from")}
           footer={
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDraft(null)}>
+              <Button variant="ghost" onClick={close}>
                 {t("Cancel")}
               </Button>
               <Button
                 disabled={
                   busy ||
+                  browsing ||
                   !draft.length ||
                   draft.some((id) => edited[id] && !isSourceComplete(edited[id]))
                 }
@@ -228,89 +249,128 @@ export function TitlesComeFrom({
             </div>
           }
         >
-          <div className="space-y-3">
-            {registry.error ? (
-              <ErrorPanel error={registry.error} onRetry={() => void registry.reload()} />
-            ) : null}
-            {registry.data
-              ?.filter((source) =>
-                pluginCatalogue
-                  ? source.selectable &&
-                    source.pluginId === library.pluginId &&
-                    source.kindKey === library.kindKey &&
-                    (source.enabled || ids.includes(source.id))
-                  : source.group !== "plugin" &&
-                    source.group !== "arr" &&
-                    !source.parameters &&
-                    source.mediaTypes.includes(mediaType),
-              )
-              .map((source) => (
-                <label
-                  key={source.id}
-                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-surface-hover"
-                >
-                  <SourceIcon source={source} />
-                  <Checkbox
-                    disabled={busy}
-                    checked={draft.includes(source.id)}
-                    onChange={(e) =>
-                      setDraft(
-                        e.target.checked
-                          ? [...draft, source.id]
-                          : draft.filter((id) => id !== source.id),
-                      )
-                    }
-                  />
-                  <span>
-                    <span className="block font-medium">{sourceName(source)}</span>
-                    <span className="block text-sm text-fg-muted">{sourceOwner(source)}</span>
-                    {source.lastError ? (
-                      <span className="block text-sm text-danger">
-                        {source.id === "tvdb"
-                          ? tvdbSourceError(source.lastError)
-                          : source.lastError}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-              ))}
-            {attached.map((source) =>
-              source.parameters && draft.includes(source.id) ? (
-                <div key={source.id} className="space-y-2">
-                  <LibraryListSourceFields
-                    choice={source}
-                    source={edited[source.id] ?? source.parameters}
-                    type={mediaType === "show" ? "show" : "movie"}
-                    onChange={(next) => setEdited({ ...edited, [source.id]: next })}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDraft(draft.filter((id) => id !== source.id))}
+          {browsing ? (
+            <FolderSourceBrowser
+              submitLabel={t("Add folder")}
+              onClose={() => setBrowsing(false)}
+              onSave={async (path) => {
+                const root = await localFoldersApi.createRoot(library.id, path);
+                const id = `folder:${root.id}`;
+                setDraft((current) =>
+                  current && !current.includes(id) ? [...current, id] : current,
+                );
+                await registry.reload();
+                onFoldersChanged?.();
+              }}
+            />
+          ) : (
+            <div className="space-y-3">
+              {canHaveFolders ? (
+                <Button variant="outline" onClick={() => setBrowsing(true)}>
+                  <Folder size={16} /> {t("Folder on this server")}
+                </Button>
+              ) : null}
+              {draft
+                .filter((id) => id.startsWith("folder:"))
+                .map((id) => (
+                  <div
+                    key={id}
+                    className="flex items-center gap-3 rounded-xl border border-border p-4"
                   >
-                    {t("Remove")}
-                  </Button>
-                </div>
-              ) : null,
-            )}
-            {registry.data
-              ? draft
-                  .filter((id) => !registry.data?.some((source) => source.id === id))
-                  .map((id) => (
-                    <label
-                      key={id}
-                      className="flex items-center gap-3 rounded-xl border border-border p-4"
+                    <Folder size={18} />
+                    {registry.data?.find((source) => source.id === id)?.name ?? t("Folder")}
+                  </div>
+                ))}
+              {registry.error ? (
+                <ErrorPanel error={registry.error} onRetry={() => void registry.reload()} />
+              ) : null}
+              {registry.data
+                ?.filter((source) =>
+                  pluginCatalogue
+                    ? source.selectable &&
+                      source.pluginId === library.pluginId &&
+                      source.kindKey === library.kindKey &&
+                      (source.enabled || ids.includes(source.id))
+                    : source.group !== "plugin" &&
+                      source.group !== "folder" &&
+                      source.group !== "collection" &&
+                      !source.parameters &&
+                      (!library.mediaType
+                        ? source.mediaTypes.some((kind) => kind === "movie" || kind === "show")
+                        : source.mediaTypes.includes(mediaType)),
+                )
+                .map((source) => (
+                  <label
+                    key={source.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-surface-hover"
+                  >
+                    <SourceIcon source={source} />
+                    <Checkbox
+                      disabled={busy || fixed(source.id)}
+                      checked={draft.includes(source.id)}
+                      onChange={(e) =>
+                        setDraft(
+                          e.target.checked
+                            ? [...draft, source.id]
+                            : draft.filter((id) => id !== source.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <span className="block font-medium">{sourceName(source)}</span>
+                      <span className="block text-sm text-fg-muted">{sourceOwner(source)}</span>
+                      {source.lastError ? (
+                        <span className="block text-sm text-danger">
+                          {source.id === "tvdb"
+                            ? tvdbSourceError(source.lastError)
+                            : source.lastError}
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                ))}
+              {attached.map((source) =>
+                source.parameters && draft.includes(source.id) ? (
+                  <div key={source.id} className="space-y-2">
+                    <LibraryListSourceFields
+                      choice={source}
+                      source={edited[source.id] ?? source.parameters}
+                      type={mediaType === "show" ? "show" : "movie"}
+                      onChange={(next) => setEdited({ ...edited, [source.id]: next })}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDraft(draft.filter((id) => id !== source.id))}
                     >
-                      <Checkbox
-                        checked
-                        disabled={busy}
-                        onChange={() => setDraft(draft.filter((value) => value !== id))}
-                      />
-                      {t("Unavailable")}
-                    </label>
-                  ))
-              : null}
-          </div>
+                      {t("Remove")}
+                    </Button>
+                  </div>
+                ) : null,
+              )}
+              {registry.data
+                ? draft
+                    .filter(
+                      (id) =>
+                        !id.startsWith("folder:") &&
+                        !registry.data?.some((source) => source.id === id),
+                    )
+                    .map((id) => (
+                      <label
+                        key={id}
+                        className="flex items-center gap-3 rounded-xl border border-border p-4"
+                      >
+                        <Checkbox
+                          checked
+                          disabled={busy}
+                          onChange={() => setDraft(draft.filter((value) => value !== id))}
+                        />
+                        {t("Unavailable")}
+                      </label>
+                    ))
+                : null}
+            </div>
+          )}
         </Drawer>
       ) : null}
     </>

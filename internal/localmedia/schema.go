@@ -29,18 +29,18 @@ const (
 
 func init() {
 	store.RegisterAfter("localmedia", "libraries", "state", "favorites")
-	store.Register("localmedia", 14, `UPDATE libraries SET source='catalog', sources=(
+	store.Register("localmedia", 14, `UPDATE libraries SET source='catalogue', sources=(
   SELECT json_group_array('folder:' || CAST(r.id AS TEXT)) FROM local_roots r WHERE r.library_id=libraries.id
  ) WHERE source='local-folders';
  UPDATE libraries SET sources=CASE WHEN media_type='show' THEN '["tmdb-tv"]' ELSE '["tmdb-movies"]' END
- WHERE source='catalog' AND media_type IN ('movie','show') AND sources='[]';
+ WHERE source='catalogue' AND media_type IN ('movie','show') AND sources='[]';
  CREATE INDEX local_needs_look_by_root ON local_files(root_id, updated_at DESC, id) WHERE match_state='needs_look';`)
-	store.RegisterDialect("localmedia", 14, store.Postgres, `UPDATE libraries SET source='catalog', sources=COALESCE((
+	store.RegisterDialect("localmedia", 14, store.Postgres, `UPDATE libraries SET source='catalogue', sources=COALESCE((
   SELECT CAST(json_agg('folder:' || CAST(r.id AS TEXT) ORDER BY r.id) AS TEXT)
   FROM local_roots r WHERE r.library_id=libraries.id
  ), '[]') WHERE source='local-folders';
  UPDATE libraries SET sources=CASE WHEN media_type='show' THEN '["tmdb-tv"]' ELSE '["tmdb-movies"]' END
- WHERE source='catalog' AND media_type IN ('movie','show') AND sources='[]';
+ WHERE source='catalogue' AND media_type IN ('movie','show') AND sources='[]';
  CREATE INDEX local_needs_look_by_root ON local_files(root_id, updated_at DESC, id) WHERE match_state='needs_look';`)
 	store.Register("localmedia", 1, schemaSQLite)
 	store.RegisterDialect("localmedia", 1, store.Postgres, schemaPostgres)

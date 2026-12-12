@@ -917,16 +917,6 @@ func (c *librariesConsole) handler() http.Handler {
 			}
 		}
 		if body.Sources != nil {
-			if slices.ContainsFunc(lib.Sources, core.IsArrCatalogueSource) || slices.ContainsFunc(*body.Sources, core.IsArrCatalogueSource) {
-				libError(w, 400, "This library keeps its original integration source")
-				return
-			}
-			for _, source := range lib.Sources {
-				if core.IsFolderSource(source) && !slices.Contains(*body.Sources, source) {
-					libError(w, 400, "Remove the folder from its row")
-					return
-				}
-			}
 			if err := c.app.validateCatalogueSources(ctx, lib, *body.Sources); err != nil {
 				libError(w, 400, err.Error())
 				return

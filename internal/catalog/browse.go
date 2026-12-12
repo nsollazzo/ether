@@ -800,6 +800,7 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 	}
 	arrSource := arrLibrarySource(f)
 	localSource := localLibrarySource(f)
+	gateStart, gateArgStart := len(conds), len(args)
 	owned := arrSource != "" || localSource != ""
 	child := f.Type == core.TypeEpisode || f.Type == core.TypeSeason
 	if arrSource != "" {
@@ -875,6 +876,29 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 				}
 			}
 			conds = append(conds, c.orPlaybackPin("t", clause))
+		}
+	}
+	if !owned && !membershipOnly {
+		// Matched files remain visible through this library even when the
+		// streamed catalogue would omit the title under its availability gates.
+		for _, source := range f.CatalogueSources {
+			if !core.IsLocalCatalogueSource(source) {
+				continue
+			}
+			match := "EXISTS (SELECT 1 FROM libraries_catalogue_members local_member WHERE local_member.source_id=? AND local_member.key=t.key)"
+			values := []any{core.CatalogueSourceStorageKey(source)}
+			if child {
+				single := f
+				single.CatalogueSources = []string{source}
+				if clause, childArgs, ok := c.localStoredChildCondition("t", single, f.Type); ok {
+					match, values = clause, childArgs
+				}
+			}
+			gate := strings.Join(conds[gateStart:], " AND ")
+			conds = append(conds[:gateStart], "((t.adult=0 AND "+match+") OR ("+gate+"))")
+			gateArgs := slices.Clone(args[gateArgStart:])
+			args = append(append(args[:gateArgStart], values...), gateArgs...)
+			break
 		}
 	}
 	if f.KnownAddedDate {
@@ -977,13 +1001,17 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 			args = append(args, core.CatalogueSourceStorageKey(id))
 		}
 		sourceMembers := " FROM libraries_catalogue_members lcm WHERE lcm.source_id IN (" + strings.Join(marks, ",") + ")"
-		clause := "t.key IN (SELECT lcm.key" + sourceMembers + ")"
+		memberKey := "t.key"
+		if child && !owned {
+			memberKey = "t.show_key"
+		}
+		clause := memberKey + " IN (SELECT lcm.key" + sourceMembers + ")"
 		if localSource != "" && f.IncludeKeys == nil {
 			clause = c.arrKeysCondition("t.key", "SELECT lcm.key"+sourceMembers)
 		}
 		if f.IncludeKeys != nil || arrSource != "" {
 			// Probe the candidate's membership through (source_id, key).
-			clause = "EXISTS (SELECT 1" + sourceMembers + " AND lcm.key=t.key)"
+			clause = "EXISTS (SELECT 1" + sourceMembers + " AND lcm.key=" + memberKey + ")"
 		}
 		if slices.Contains(f.CatalogueSources, string(core.MetadataManual)) {
 			clause = "(" + clause + " OR t.manual_type<>'')"

@@ -264,7 +264,7 @@ func (i *instance) info(w http.ResponseWriter, r *http.Request, l login, kind st
 	}
 	key := frontend.RatingKey(id)
 	detail, err := i.host.Experience.Item(frontend.WithColdDetail(r.Context(), key), frontend.ItemRequest{Viewer: l.viewer, Device: l.device, Key: key})
-	if err != nil || string(detail.Title.Type) != kind {
+	if err != nil || (string(detail.Title.Type) != kind && !(kind == "show" && key.IsLocalFileKey())) {
 		http.NotFound(w, r)
 		return
 	}
@@ -281,6 +281,15 @@ func (i *instance) info(w http.ResponseWriter, r *http.Request, l login, kind st
 	info["last_modified"], info["youtube_trailer"], info["episode_run_time"] = unixString(t.UpdatedAt), xtreamYouTubeTrailer(detail.Extras), int(t.Runtime/time.Minute)
 	if kind == "movie" {
 		jsonResponse(w, map[string]any{"info": info, "movie_data": row})
+		return
+	}
+	if key.IsLocalFileKey() {
+		seasons := []map[string]any{{"id": l.ids[key], "name": t.Title, "season_number": 1, "episode_count": 1}}
+		episodes := map[string][]map[string]any{"1": {{
+			"id": strconv.FormatInt(int64(l.ids[key]), 10), "episode_num": 1,
+			"title": t.Title, "container_extension": "mkv", "season": 1, "direct_source": "", "info": info,
+		}}}
+		jsonResponse(w, map[string]any{"info": info, "seasons": seasons, "episodes": episodes})
 		return
 	}
 	// A single series is bounded; large responses are refused before allocation grows.

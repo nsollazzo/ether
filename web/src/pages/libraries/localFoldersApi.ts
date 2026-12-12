@@ -3,6 +3,7 @@ import { apiFetch } from "../../lib/api";
 import type { Library } from "./api";
 
 export interface LocalFolderRoot {
+  linkMount?: string;
   id: number;
   libraryId: number;
   path: string;
@@ -120,6 +121,12 @@ export const localFoldersApi = {
       body: JSON.stringify({ path }),
     }).then((r) => r.root),
 
+  setLinkMount: (id: number, path: string) =>
+    apiFetch(`/local-folders/roots/${id}/link-mount`, {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+
   removeRoot: (id: number) =>
     apiFetch<{ removed: boolean }>(`/local-folders/roots/${id}/remove?confirm=1`, {
       method: "POST",
@@ -143,11 +150,12 @@ export const localFoldersApi = {
       { signal },
     ).then((r) => r.health ?? []),
 
-  needsLook: (libraryId: number, limit = 100, signal?: AbortSignal) =>
+  needsLook: (libraryId: number, limit = 100, signal?: AbortSignal, rootId?: number) =>
     apiFetch<{ items: NeedsLookItem[] }>(
       `/local-folders/needs-look?${new URLSearchParams({
         libraryId: String(libraryId),
         limit: String(limit),
+        ...(rootId ? { rootId: String(rootId) } : {}),
       })}`,
       { signal },
     ).then((r) => r.items ?? []),

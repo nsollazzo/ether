@@ -20,7 +20,7 @@ func (s *Service) libraryBrowseFilter(ctx context.Context, v *core.User, lib cor
 		f.ManualLibraryID = lib.ID
 	}
 	for _, source := range f.CatalogueSources {
-		if source == "tmdb-movies" || source == "tmdb-tv" {
+		if !lib.HasFolderSources() && (source == "tmdb-movies" || source == "tmdb-tv") {
 			f.CatalogueSources = nil // The union includes the full catalogue.
 			break
 		}

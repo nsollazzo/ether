@@ -115,6 +115,7 @@ const PREVIEW_FIXTURES: Record<string, LocalPreviewCounts> = {
 };
 
 export interface LocalFoldersMockDeps {
+  onSourcesChanged: (libraryId: number, sources: string[]) => void;
   createLibraryRecord: (name: string) => Record<string, unknown>;
 }
 
@@ -129,7 +130,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
   const roots: LocalFolderRoot[] = [
     {
       id: 101,
-      libraryId: 12,
+      libraryId: 1,
       path: "/srv/media/Movies",
       online: true,
       lastScanStarted: eightMinAgo,
@@ -142,7 +143,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     },
     {
       id: 102,
-      libraryId: 12,
+      libraryId: 1,
       path: "/mnt/usb-drive/Archive",
       online: false,
       offlineReason: "Folder is empty — was a drive unplugged?",
@@ -160,7 +161,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 501,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "Sci-Fi/Solaris.mkv",
       size: 14_820_000_000,
       matchKind: "movie",
@@ -175,7 +176,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 502,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "4K/Dune.2160p.UHD.BluRay.mkv",
       size: 24_450_000_000,
       matchKind: "movie",
@@ -190,7 +191,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     {
       fileId: 503,
       rootId: 101,
-      libraryId: 12,
+      libraryId: 1,
       relPath: "TV/The Office/Season 01/The.Office.S01E01.mkv",
       size: 1_850_000_000,
       matchKind: "episode",
@@ -348,7 +349,11 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     return null;
   }
 
+  const folderSources = (libraryId: number) =>
+    roots.filter((root) => root.libraryId === libraryId).map((root) => `folder:${root.id}`);
+  const changed = (libraryId: number) => deps.onSourcesChanged(libraryId, folderSources(libraryId));
   return {
+    roots: () => [...roots],
     title(key: string): TitleDetail | null {
       return candidateTitles.get(key) ?? null;
     },
@@ -399,6 +404,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
             updatedAt: ts,
           };
           roots.push(root);
+          changed(libraryId);
           return json({ root });
         }
       }
@@ -409,6 +415,10 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
         const root = roots.find((r) => r.id === id);
         if (!root) return errJson(404, "Not found");
 
+        if (seg[3] === "link-mount") {
+          root.linkMount = String(body.path ?? "");
+          return json({ saved: true });
+        }
         if (seg[3] === "edit") {
           const path = String(body.path ?? "").trim();
           if (!path) return errJson(400, "Folder path is required");
@@ -426,6 +436,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
           }
           const idx = roots.indexOf(root);
           if (idx >= 0) roots.splice(idx, 1);
+          changed(root.libraryId);
           return json({ removed: true });
         }
 
@@ -470,7 +481,9 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
       if (seg[1] === "needs-look" && !seg[2] && method === "GET") {
         const libId = Number(url.searchParams.get("libraryId") ?? 0);
         const limit = Number(url.searchParams.get("limit") ?? 100) || 100;
+        const rootId = Number(url.searchParams.get("rootId") ?? 0);
         const items = needsLookItems
+          .filter((it) => !rootId || it.rootId === rootId)
           .filter((it) => (libId > 0 ? it.libraryId === libId : true))
           .slice(0, limit)
           .map(({ libraryId: _lib, ...rest }) => rest);

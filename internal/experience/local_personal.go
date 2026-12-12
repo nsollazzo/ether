@@ -376,6 +376,10 @@ func (s *Service) localPersonalLibraryItems(ctx context.Context, v *core.User, d
 	if q.CollectionKey != 0 || q.CatalogueOnly || wantsCataloguePerson(q.Filter) {
 		return core.Page{}, false, nil
 	}
+	if lib.MediaType == core.TypeHomeVideo {
+		page, err := s.pageAndFilterPersonal(ctx, v, lib, 0, q)
+		return page, true, err
+	}
 	if strings.EqualFold(q.Level, "folder") || strings.EqualFold(q.Level, "video") {
 		page, err := s.pageAndFilterPersonal(ctx, v, lib, 0, q)
 		return page, true, err

@@ -490,3 +490,29 @@ func (a *App) personalRecentTitles(ctx context.Context, viewer *core.User, libID
 	}
 	return out, nil
 }
+
+func (l localPersonalAdapter) ExportVideos(ctx context.Context, viewer *core.User, lib core.Library, after core.RatingKey, limit int) ([]core.Title, error) {
+	svc := l.app.localMediaService()
+	if svc == nil {
+		return nil, nil
+	}
+	ctx = l.withApp(ctx)
+	active, _, err := l.app.authorizePersonalLibrary(ctx, viewer, lib.ID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	sample := personalItemTitle(localmedia.PersonalItem{FileID: 1, LibraryID: lib.ID})
+	if !experience.TitleAllowed(surfaceViewerPolicy{app: l.app}, active, &sample) {
+		return nil, nil
+	}
+	fileID, _ := after.LocalFileID()
+	items, err := svc.PersonalByFileID(core.WithCatalogViewer(ctx, active), lib.ID, fileID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.Title, 0, len(items))
+	for _, item := range items {
+		out = append(out, personalItemTitle(item))
+	}
+	return out, nil
+}

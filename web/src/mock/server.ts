@@ -3331,25 +3331,19 @@ export function createFakeServer(opts: FakeOptions = {}) {
     },
     sync: { pluginId: "ether.music", kindKey: "recording", generation: 1, items: 18 },
   });
-  mockLibs.push({
-    id: 12,
-    key: "lf-12",
-    name: "Local Media",
-    source: "local-folders",
-    mediaType: "",
-    sources: [],
-    present: {
-      vela: { type: "movies" },
-      plex: { base: "movie" },
-      mediaBrowser: { collectionType: "movies" },
-    },
-    sort: 12,
-    hidden: false,
-    createdAt: "2026-10-01T00:00:00Z",
-    updatedAt: "2026-12-09T02:45:00Z",
-    itemCount: 1570,
-  });
+  const moviesLibrary = mockLibs.find((lib) => lib.id === 1);
+  if (moviesLibrary) moviesLibrary.sources = ["tmdb-movies", "folder:101", "folder:102"];
   const localFolders = createLocalFoldersMock({
+    onSourcesChanged: (libraryId, sources) => {
+      const library = mockLibs.find((lib) => lib.id === libraryId);
+      if (library)
+        library.sources = [
+          ...((library.sources as string[] | undefined) ?? []).filter(
+            (id) => !id.startsWith("folder:"),
+          ),
+          ...sources,
+        ];
+    },
     createLibraryRecord: (name: string) => {
       const id = Math.max(0, ...mockLibs.map((l) => Number(l.id))) + 1;
       const lib: Record<string, unknown> = {
@@ -3971,8 +3965,20 @@ export function createFakeServer(opts: FakeOptions = {}) {
         kinds: [
           { key: "movie", label: "Movies" },
           { key: "show", label: "TV shows" },
+          { key: "home-video", label: "Home videos" },
         ],
         sources: [
+          ...localFolders.roots().map((root) => ({
+            id: `folder:${root.id}`,
+            name: root.path,
+            owner: "",
+            group: "folder",
+            mediaTypes: ["movie", "show", "home-video"],
+            enabled: true,
+            health: "ok",
+            libraries: [],
+            pluginId: undefined,
+          })),
           ...[
             ...new Set(mockLibs.flatMap((lib) => (lib.sources as string[] | undefined) ?? [])),
           ].flatMap((id) => {
@@ -4303,6 +4309,10 @@ export function createFakeServer(opts: FakeOptions = {}) {
           updatedAt: "2026-01-01T00:00:00Z",
         };
         mockLibs.push(lib);
+        if (Array.isArray(b.folderPaths)) {
+          for (const path of b.folderPaths)
+            localFolders.handle("POST", ["local-folders", "roots"], url, { libraryId: id, path });
+        }
         return json(hydrateLib(lib), 201);
       }
       return err(405, "method_not_allowed", "method not allowed");
