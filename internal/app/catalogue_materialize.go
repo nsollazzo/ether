@@ -151,7 +151,13 @@ func (a *App) validateCatalogueSources(ctx context.Context, lib core.Library, id
 		return fmt.Errorf("change the collection source from library settings")
 	}
 	if lib.Source == core.LibraryBuiltin {
-		return fmt.Errorf("built-in catalogue sources cannot be changed")
+		fixed := libraries.TMDBMoviesSource
+		if lib.ID == core.LibraryShows {
+			fixed = libraries.TMDBShowsSource
+		}
+		if !slices.Contains(ids, fixed) {
+			return fmt.Errorf("keep the built-in catalogue source")
+		}
 	}
 	typ := lib.MediaType
 	seen := map[string]bool{}
@@ -160,6 +166,12 @@ func (a *App) validateCatalogueSources(ctx context.Context, lib core.Library, id
 			return fmt.Errorf("duplicate catalogue source")
 		}
 		seen[id] = true
+		if core.IsFolderSource(id) {
+			if lib.IsPluginBacked() || !slices.Contains(lib.Sources, id) {
+				return fmt.Errorf("choose a folder in this library")
+			}
+			continue
+		}
 		if core.IsArrCatalogueSource(id) && (len(ids) != 1 || lib.Source != core.LibraryCatalog) {
 			return errors.New("Choose one Radarr or Sonarr source for this library")
 		}

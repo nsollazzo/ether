@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/localmedia"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -197,7 +199,7 @@ func consoleKindPresentationInput(decl plugins.MediaKindMeta) libraries.KindPres
 }
 
 func (c *librariesConsole) resolveLibraryPresentations(ctx context.Context, lib core.Library, kind *plugins.MediaKindMeta) core.ResolvedPresentations {
-	if lib.Source == core.LibraryLocalFolders {
+	if lib.FolderOnly() && lib.MediaType == "" {
 		return libraries.ResolveLocalFoldersPresentations(lib.Present, lib.PresentOverrides)
 	}
 	if lib.IsPluginBacked() {
@@ -424,11 +426,8 @@ func (dto *libraryDTO) setVisibleCount(n int, pending bool) {
 func libraryScopeFilter(lib core.Library, req core.Filter) core.Filter {
 	f := req
 	f.LocalOnly = true
-	f.CatalogueSources = lib.Sources
-	if lib.Source == core.LibraryLocalFolders {
-		f.CatalogueSources = []string{core.LocalCatalogueSource(lib.ID)}
-	}
-	if lib.Source == core.LibraryCatalog && !lib.ArrBacked() {
+	f.CatalogueSources = lib.BrowseSources()
+	if lib.Source == core.LibraryCatalog && !lib.ArrBacked() && !lib.FolderOnly() {
 		f.ManualLibraryID = lib.ID
 	}
 	if lib.MediaType != "" {
@@ -472,7 +471,7 @@ func libraryAccessFilter(lib core.Library) core.Filter {
 
 func libraryTitleAccessFilter(lib core.Library, key core.RatingKey) core.Filter {
 	f := libraryAccessFilter(lib)
-	if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+	if lib.ArrBacked() || lib.FolderOnly() {
 		switch key.Kind() {
 		case core.KindSeason:
 			f.Type = core.TypeSeason
@@ -488,7 +487,7 @@ func (a *App) titlesInLibrary(ctx context.Context, lib core.Library, keys []core
 	if lib.IsPluginBacked() {
 		return a.pluginTitlesInLibrary(ctx, lib, keys, true)
 	}
-	if !lib.ArrBacked() && lib.Source != core.LibraryLocalFolders {
+	if !lib.ArrBacked() && !lib.FolderOnly() {
 		return a.catalog.TitlesInFilter(ctx, libraryAccessFilter(lib), keys)
 	}
 	groups := map[core.KeyKind][]core.RatingKey{}
@@ -532,7 +531,7 @@ func (a *App) libraryRecommendationMembers(ctx context.Context, id core.LibraryI
 	if core.IsBuiltinLibrary(lib.ID) && !core.HasLibraryScopedRules(lib.Rules) {
 		return nil, 0, false, nil
 	}
-	if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+	if lib.ArrBacked() || lib.FolderOnly() {
 		members, err := a.titlesInLibrary(ctx, lib, keys)
 		rev := lib.UpdatedAt.UnixNano()
 		if a.catalog != nil {
@@ -703,6 +702,7 @@ func (c *librariesConsole) handler() http.Handler {
 	mux.HandleFunc("POST /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Sources           []string                `json:"sources"`
+			FolderPaths       []string                `json:"folderPaths"`
 			MetadataSource    *string                 `json:"metadataSource"`
 			Name              string                  `json:"name"`
 			Rules             []core.LibraryExclusion `json:"rules"`
@@ -754,8 +754,32 @@ func (c *librariesConsole) handler() http.Handler {
 		}
 		var lib core.Library
 		var err error
+		var attach func(*sql.Tx, core.Library) ([]string, error)
+		var rootIDs []int64
+		if len(body.FolderPaths) > 0 {
+			local := c.app.localMediaService()
+			if local == nil || body.CollectionID > 0 {
+				libError(w, 400, "Could not add folders")
+				return
+			}
+			attach = func(tx *sql.Tx, lib core.Library) ([]string, error) {
+				var sources []string
+				var err error
+				rootIDs, sources, err = local.AddFolderSources(r.Context(), tx, lib.ID, body.FolderPaths)
+				if errors.Is(err, localmedia.ErrInvalid) {
+					err = libraries.ErrInvalid
+				}
+				return sources, err
+			}
+			if len(body.Sources) == 0 {
+				options = append(options, libraries.WithCatalogueSources([]string{}))
+			}
+		} else if media == core.TypeHomeVideo {
+			libError(w, 400, "Choose a folder")
+			return
+		}
 		var restore core.MediaType
-		if body.CollectionID == 0 && len(body.Rules) == 0 && strings.TrimSpace(body.Name) != "" &&
+		if attach == nil && body.CollectionID == 0 && len(body.Rules) == 0 && strings.TrimSpace(body.Name) != "" &&
 			body.CardShape == nil && body.Present == nil && body.Tabs == nil && body.MetadataSource == nil &&
 			(body.VisibilityDefault == "" || body.VisibilityDefault == "show") {
 			restore, err = c.builtinToRestore(r.Context(), body.Sources)
@@ -783,7 +807,7 @@ func (c *librariesConsole) handler() http.Handler {
 			}
 			lib, err = c.app.libraries.CreateCollection(r.Context(), body.Name, body.CollectionID, media, present, options...)
 		} else {
-			lib, err = c.app.libraries.Create(r.Context(), body.Name, body.MediaType, body.Rules, body.VisibilityDefault, present, options...)
+			lib, err = c.app.libraries.CreateWithSources(r.Context(), body.Name, body.MediaType, body.Rules, body.VisibilityDefault, present, attach, options...)
 		}
 		if err != nil {
 			if errors.Is(err, libraries.ErrSelfLibraryRule) {
@@ -792,6 +816,15 @@ func (c *librariesConsole) handler() http.Handler {
 			}
 			libError(w, libErrStatus(err), "Could not create the library")
 			return
+		}
+		for _, id := range rootIDs {
+			runner := lazyLocalRunner{app: c.app}
+			root, err := c.app.localMediaService().GetRoot(r.Context(), id)
+			if err == nil {
+				key := strconv.FormatInt(id, 10)
+				runner.AddRoot(localmedia.RootRef{ID: key, Path: root.Path})
+				runner.Kick(key)
+			}
 		}
 		if body.CardShape != nil {
 			if err = c.app.libraries.SetCardShape(r.Context(), lib.ID, *body.CardShape); err != nil {
@@ -887,6 +920,12 @@ func (c *librariesConsole) handler() http.Handler {
 			if slices.ContainsFunc(lib.Sources, core.IsArrCatalogueSource) || slices.ContainsFunc(*body.Sources, core.IsArrCatalogueSource) {
 				libError(w, 400, "This library keeps its original integration source")
 				return
+			}
+			for _, source := range lib.Sources {
+				if core.IsFolderSource(source) && !slices.Contains(*body.Sources, source) {
+					libError(w, 400, "Remove the folder from its row")
+					return
+				}
 			}
 			if err := c.app.validateCatalogueSources(ctx, lib, *body.Sources); err != nil {
 				libError(w, 400, err.Error())

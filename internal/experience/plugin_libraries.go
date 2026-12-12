@@ -283,7 +283,7 @@ func (c *pluginCursorCache) dropOffset(key pluginCursorKey) {
 }
 
 func filterMediaType(lib core.Library) core.MediaType {
-	if lib.Source == core.LibraryLocalFolders {
+	if lib.FolderOnly() {
 		return lib.MediaType
 	}
 	if lib.MediaType != "" {
@@ -314,9 +314,11 @@ func (s *Service) publishedLibrary(ctx context.Context, lib core.Library) (core.
 			return mt, s.builtinNative(mt), true
 		}
 		return s.presentLibrary(lib.Present, mt)
-	case core.LibraryCatalog:
-		return s.presentLibrary(lib.Present, filterMediaType(lib))
-	case core.LibraryLocalFolders:
+	case core.LibraryCatalog, core.LibraryLocalFolders:
+		if !lib.FolderOnly() {
+			return s.presentLibrary(lib.Present, filterMediaType(lib))
+		}
+
 		mt, native, ok := s.presentLibrary(lib.Present, lib.MediaType)
 		if ok && lib.MediaType == "" {
 			mt = ""
@@ -491,14 +493,14 @@ func (s *Service) storedViews(ctx context.Context, v *core.User) ([]frontend.Vie
 			view.Card = lib.EffectiveCardShape("")
 			srcTabs := lib.Tabs
 			if !lib.TabsCustomized {
-				if lib.Source == core.LibraryLocalFolders {
+				if lib.FolderOnly() {
 					srcTabs = core.DefaultLocalFoldersTabs()
 				} else {
 					srcTabs = core.DefaultCatalogueTabs()
 				}
 			}
 			view.Tabs = libraryTabsToViewTabs(srcTabs, defaultCatalogueSortIDs, true)
-			if lib.Source == core.LibraryLocalFolders {
+			if lib.FolderOnly() {
 				view.ListLevels = []string{"folder"}
 				view.KindLevels = []core.KindLevelView{
 					{Key: "folder", Label: "Folders", Media: core.MediaClassVideo, Role: string(core.MediaRoleCollection)},
@@ -536,7 +538,7 @@ func (s *Service) libraryHasRatedItems(ctx context.Context, v *core.User, lib co
 	if err != nil || present {
 		return present, err
 	}
-	if lib.Source == core.LibraryLocalFolders && s.d.LocalPersonal != nil && (v.MaxContentRating == "" || !contentrating.EnforceExceeds(contentrating.EffectiveEnforcement("", "", false, nil), v.MaxContentRating)) {
+	if lib.HasFolderSources() && s.d.LocalPersonal != nil && (v.MaxContentRating == "" || !contentrating.EnforceExceeds(contentrating.EffectiveEnforcement("", "", false, nil), v.MaxContentRating)) {
 		n, perr := s.d.LocalPersonal.Count(ctx, v, lib)
 		if perr == nil && n > 0 {
 			return true, nil
@@ -678,7 +680,7 @@ func (s *Service) sectionOrFilterAllowed(ctx context.Context, v *core.User, titl
 		}
 		// Membership includes sources and the visible policy in one indexed read.
 		membershipKey := target.Key
-		if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+		if lib.ArrBacked() || lib.FolderOnly() {
 			membershipKey = title.Key
 		}
 		member, err := s.d.PluginLibraries.MemberOf(ctx, lib, membershipKey)
@@ -834,7 +836,7 @@ func (s *Service) sectionOrFilterAllowedBatchWithParents(ctx context.Context, v 
 	})
 	for _, lib := range filterLibs {
 		wantType := filterMediaType(lib)
-		perChild := lib.ArrBacked() || lib.Source == core.LibraryLocalFolders
+		perChild := lib.ArrBacked() || lib.FolderOnly()
 		var unchecked []core.RatingKey
 		seenTarget := map[core.RatingKey]bool{}
 		for _, ref := range refs {

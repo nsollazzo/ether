@@ -15,11 +15,8 @@ var _ frontend.LibraryScopeReader = (*Service)(nil)
 // libraryBrowseFilter composes the source pool and visible rules in indexed SQL.
 func (s *Service) libraryBrowseFilter(ctx context.Context, v *core.User, lib core.Library, req core.Filter) core.Filter {
 	f := req
-	f.CatalogueSources = lib.Sources
-	if lib.Source == core.LibraryLocalFolders {
-		f.CatalogueSources = []string{core.LocalCatalogueSource(lib.ID)}
-	}
-	if lib.Source == core.LibraryCatalog && !lib.ArrBacked() {
+	f.CatalogueSources = lib.BrowseSources()
+	if lib.Source == core.LibraryCatalog && !lib.ArrBacked() && !lib.FolderOnly() {
 		f.ManualLibraryID = lib.ID
 	}
 	for _, source := range f.CatalogueSources {
@@ -240,7 +237,7 @@ func (s *Service) arrChildSources(ctx context.Context, v *core.User, parent *cor
 		libSource := ""
 		if lib.ArrBacked() {
 			libSource = lib.Sources[0]
-		} else if lib.Source == core.LibraryLocalFolders {
+		} else if lib.FolderOnly() {
 			libSource = core.LocalCatalogueSource(lib.ID)
 		}
 		if len(scoped) > 0 && (libSource == "" || !slices.Contains(scoped, libSource)) {

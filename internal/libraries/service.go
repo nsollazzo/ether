@@ -229,6 +229,11 @@ func (s *Service) ByKey(ctx context.Context, key string) (core.Library, error) {
 
 // Create saves a library with sources and visible visibility rules.
 func (s *Service) Create(ctx context.Context, name string, mediaType core.MediaType, rules []core.LibraryExclusion, fallback string, p core.Presentations, options ...CreateOption) (core.Library, error) {
+	return s.CreateWithSources(ctx, name, mediaType, rules, fallback, p, nil, options...)
+}
+
+// CreateWithSources commits the library and its newly declared sources together.
+func (s *Service) CreateWithSources(ctx context.Context, name string, mediaType core.MediaType, rules []core.LibraryExclusion, fallback string, p core.Presentations, attach func(*sql.Tx, core.Library) ([]string, error), options ...CreateOption) (core.Library, error) {
 	mediaType = core.MediaType(core.NormalizeRuleMediaType(string(mediaType)))
 	rules = core.NormalizeLibraryRules(rules)
 	name = strings.TrimSpace(name)
@@ -271,6 +276,12 @@ func (s *Service) Create(ctx context.Context, name string, mediaType core.MediaT
 	lib, err = s.insert(ctx, tx, lib)
 	if err != nil {
 		return core.Library{}, err
+	}
+	if attach != nil {
+		lib.Sources, err = attach(tx, lib)
+		if err != nil {
+			return core.Library{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return core.Library{}, err

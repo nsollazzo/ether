@@ -500,7 +500,7 @@ func (s *Service) item(ctx context.Context, v *core.User, key core.RatingKey) (*
 	}
 	if s.d.PluginLibraries != nil && withoutSectionCheck(s.d.Visibility).Playable(ctx, v, t) {
 		for _, lib := range s.allowedFilterLibraries(ctx, v) {
-			if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+			if lib.ArrBacked() || lib.FolderOnly() {
 				if member, err := s.d.PluginLibraries.MemberOf(ctx, lib, key); err == nil && member {
 					return t, nil
 				}
@@ -707,7 +707,7 @@ func (s *Service) LibraryItems(ctx context.Context, viewer *core.Viewer, device 
 			return core.Page{}, core.ErrNotFound
 		}
 		q.Filter = s.libraryBrowseFilter(ctx, v, lib, q.Filter)
-		if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+		if lib.ArrBacked() || lib.FolderOnly() {
 			ctx = core.WithLibraryVisibilityScope(ctx, q.Filter)
 		}
 		library = &Library{ID: int(lib.ID), Name: lib.Name, Type: mt, Virtual: true}
@@ -1122,7 +1122,7 @@ func (s *Service) withArrLibraryScope(ctx context.Context, viewer *core.User, vi
 		return ctx
 	}
 	lib, err := s.d.PluginLibraries.Library(ctx, core.LibraryID(id))
-	if err != nil || lib.Hidden || (!lib.ArrBacked() && lib.Source != core.LibraryLocalFolders) {
+	if err != nil || lib.Hidden || (!lib.ArrBacked() && !lib.FolderOnly()) {
 		return ctx
 	}
 	return core.WithLibraryVisibilityScope(ctx, s.libraryBrowseFilter(ctx, viewer, lib, core.Filter{}))

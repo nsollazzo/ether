@@ -75,7 +75,7 @@ func (s *Service) localPersonalLibraryAllowed(ctx context.Context, v *core.User,
 		return false
 	}
 	lib, err := s.d.PluginLibraries.Library(ctx, libID)
-	if err != nil || lib.Hidden || lib.Source != core.LibraryLocalFolders {
+	if err != nil || lib.Hidden || !lib.HasFolderSources() {
 		return false
 	}
 	_, _, published := s.publishedLibrary(ctx, lib)
@@ -370,7 +370,7 @@ func (s *Service) pageAndFilterPersonal(ctx context.Context, v *core.User, lib c
 }
 
 func (s *Service) localPersonalLibraryItems(ctx context.Context, v *core.User, device core.Device, viewID string, lib core.Library, q frontend.ItemQuery) (core.Page, bool, error) {
-	if lib.Source != core.LibraryLocalFolders || shouldSkipLocalPersonalMerge(ctx) || isCrossLibraryBrowse(ctx) {
+	if !lib.HasFolderSources() || shouldSkipLocalPersonalMerge(ctx) || isCrossLibraryBrowse(ctx) {
 		return core.Page{}, false, nil
 	}
 	if q.CollectionKey != 0 || q.CatalogueOnly || wantsCataloguePerson(q.Filter) {

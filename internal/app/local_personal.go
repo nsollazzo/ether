@@ -85,7 +85,7 @@ func personalQueryKinds(q frontend.ItemQuery) (includeFolders, includeVideos boo
 }
 
 func (l localPersonalAdapter) BrowseFolder(ctx context.Context, viewer *core.User, lib core.Library, folderKey core.RatingKey, q frontend.ItemQuery) (core.Page, error) {
-	if l.app == nil || viewer == nil || lib.Source != core.LibraryLocalFolders {
+	if l.app == nil || viewer == nil || !lib.HasFolderSources() {
 		return core.Page{Items: []core.Title{}, TotalExact: true}, nil
 	}
 	svc := l.app.localMediaService()
@@ -379,7 +379,7 @@ func (l localPersonalAdapter) PlayableChildKeys(ctx context.Context, viewer *cor
 }
 
 func (l localPersonalAdapter) Recent(ctx context.Context, viewer *core.User, lib core.Library, limit int) ([]frontend.LatestItem, error) {
-	if l.app == nil || viewer == nil || lib.Source != core.LibraryLocalFolders {
+	if l.app == nil || viewer == nil || !lib.HasFolderSources() {
 		return nil, nil
 	}
 	svc := l.app.localMediaService()
@@ -409,7 +409,7 @@ func (l localPersonalAdapter) Recent(ctx context.Context, viewer *core.User, lib
 }
 
 func (l localPersonalAdapter) Count(ctx context.Context, viewer *core.User, lib core.Library) (int, error) {
-	if l.app == nil || viewer == nil || lib.Source != core.LibraryLocalFolders {
+	if l.app == nil || viewer == nil || !lib.HasFolderSources() {
 		return 0, nil
 	}
 	svc := l.app.localMediaService()

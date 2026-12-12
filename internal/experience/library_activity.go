@@ -223,7 +223,7 @@ func (s *Service) latestFromLibrary(ctx context.Context, v *core.User, lib core.
 		return nil, core.ErrNotAvailable
 	}
 	baseFilter := s.libraryBrowseFilter(ctx, v, lib, core.Filter{KnownAddedDate: true})
-	if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+	if lib.ArrBacked() || lib.FolderOnly() {
 		ctx = core.WithLibraryVisibilityScope(ctx, baseFilter)
 	}
 	if mt == "" {
@@ -269,7 +269,7 @@ func (s *Service) latestFromMixedLibrary(ctx context.Context, v *core.User, lib 
 	wantMovies := unrestricted || containsMediaType(qTypes.Types, core.TypeMovie)
 	wantShows := (unrestricted && group) || containsMediaType(qTypes.Types, core.TypeShow)
 	wantEpisodes := (unrestricted && !group) || containsMediaType(qTypes.Types, core.TypeEpisode)
-	wantPersonal := scopedToLibrary && lib.Source == core.LibraryLocalFolders && s.d.LocalPersonal != nil &&
+	wantPersonal := scopedToLibrary && lib.HasFolderSources() && s.d.LocalPersonal != nil &&
 		(unrestricted || wantsPersonalUnservedType(qTypes.UnservedTypes) || (!qTypes.MediaBrowserTypes && containsMediaType(qTypes.Types, core.TypeMovie)))
 
 	var out []frontend.LatestItem

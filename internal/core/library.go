@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,42 @@ func IsLocalCatalogueSource(id string) bool {
 // Local folders library.
 func LocalCatalogueSource(id LibraryID) string {
 	return LocalCatalogueSourcePrefix + strconv.FormatInt(int64(id), 10)
+}
+
+const FolderSourcePrefix = "folder:"
+const TypeHomeVideo MediaType = "home-video"
+
+func FolderSource(id int64) string { return FolderSourcePrefix + strconv.FormatInt(id, 10) }
+
+func IsFolderSource(id string) bool { return strings.HasPrefix(id, FolderSourcePrefix) }
+
+func (l Library) HasFolderSources() bool {
+	return l.Source == LibraryLocalFolders || slices.ContainsFunc(l.Sources, IsFolderSource)
+}
+
+// FolderOnly enables the dedicated indexed catalogue read for owned titles.
+func (l Library) FolderOnly() bool {
+	return l.HasFolderSources() && !slices.ContainsFunc(l.Sources, func(id string) bool {
+		return !IsFolderSource(id) && !IsLocalCatalogueSource(id)
+	})
+}
+
+// BrowseSources maps folder declarations to the existing indexed membership
+// union, maintained transactionally by the scanner for each library.
+func (l Library) BrowseSources() []string {
+	if !l.HasFolderSources() {
+		if l.Source == LibraryCatalog && len(l.Sources) == 0 {
+			return []string{LocalCatalogueSource(l.ID)}
+		}
+		return l.Sources
+	}
+	sources := make([]string, 0, len(l.Sources)+1)
+	for _, id := range l.Sources {
+		if !IsFolderSource(id) && !IsLocalCatalogueSource(id) {
+			sources = append(sources, id)
+		}
+	}
+	return append(sources, LocalCatalogueSource(l.ID))
 }
 
 // ArrBacked reports whether the library takes its membership from a named

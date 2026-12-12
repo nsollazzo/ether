@@ -2,6 +2,7 @@ package localmedia
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/localmedia/identify"
 	"github.com/braedonsaunders/ether/internal/localmedia/scan"
 )
@@ -763,9 +765,29 @@ func (r *Runner) identifyBatch(ctx context.Context, root Root, base identify.Opt
 			}
 		}
 	}
-	props, err := identify.Identify(ctx, entries, opts)
-	if err != nil {
+	var mediaType string
+	if err := r.svc.db.QueryRowContext(ctx, "SELECT media_type FROM libraries WHERE id=?", root.LibraryID).Scan(&mediaType); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	var props []identify.Proposal
+	if mediaType == string(core.TypeHomeVideo) {
+		for _, entry := range entries {
+			if entry.Kind == identify.KindVideo || entry.Kind == identify.KindDisc || entry.Kind == identify.KindStrm {
+				dir := path.Dir(entry.RelPath)
+				var chain []string
+				if dir != "." {
+					chain = strings.Split(dir, "/")
+				}
+				props = append(props, identify.Proposal{RelPath: entry.RelPath, Kind: identify.KindPersonal,
+					Title: strings.TrimSuffix(path.Base(entry.RelPath), path.Ext(entry.RelPath)), PersonalPath: chain})
+			}
+		}
+	} else {
+		var err error
+		props, err = identify.Identify(ctx, entries, opts)
+		if err != nil {
+			return err
+		}
 	}
 	local := make([]Proposal, 0, len(props))
 	for _, p := range props {

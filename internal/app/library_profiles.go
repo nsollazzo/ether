@@ -279,7 +279,7 @@ func libraryProfileFilter(lib core.Library, t *core.Title, key core.RatingKey) (
 	if lib.Source == core.LibraryCollection && lib.CollectionID <= 0 {
 		return core.Filter{}, false, false
 	}
-	if (lib.ArrBacked() || lib.Source == core.LibraryLocalFolders) && t.Key != 0 {
+	if (lib.ArrBacked() || lib.FolderOnly()) && t.Key != 0 {
 		return libraryTitleAccessFilter(lib, key), true, false
 	}
 	return libraryScopeFilter(lib, core.Filter{}), true, false
@@ -389,7 +389,7 @@ func titleMedia(t *core.Title) string {
 // libraries. Other TV libraries match and cache membership on the show.
 func libraryMembershipKey(lib core.Library, itemKey, parentKey core.RatingKey) core.RatingKey {
 	if itemKey != 0 && !core.IsBuiltinLibrary(lib.ID) &&
-		(lib.ArrBacked() || lib.Source == core.LibraryLocalFolders || lib.Source == core.LibraryPlugin) {
+		(lib.ArrBacked() || lib.FolderOnly() || lib.Source == core.LibraryPlugin) {
 		return itemKey
 	}
 	return parentKey

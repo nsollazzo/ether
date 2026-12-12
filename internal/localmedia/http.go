@@ -360,7 +360,7 @@ func (h *handler) needsLook(w http.ResponseWriter, r *http.Request) {
 	if svc == nil {
 		return
 	}
-	items, err := svc.NeedsLook(r.Context(), queryLibrary(r), queryInt(r, "limit"))
+	items, err := svc.needsLook(r.Context(), queryLibrary(r), int64(queryInt(r, "rootId")), queryInt(r, "limit"))
 	if err != nil {
 		writeErr(w, err)
 		return

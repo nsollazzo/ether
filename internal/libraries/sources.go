@@ -56,7 +56,7 @@ func defaultSources(lib core.Library) []string {
 	if lib.Source == core.LibraryLocalFolders {
 		return []string{core.LocalCatalogueSource(lib.ID)}
 	}
-	if len(lib.Sources) > 0 {
+	if len(lib.Sources) > 0 || lib.Source == core.LibraryCatalog && lib.Sources != nil {
 		return lib.Sources
 	}
 	if lib.Source == core.LibraryPlugin {
@@ -79,7 +79,7 @@ func (s *Service) SourceMember(ctx context.Context, lib core.Library, key core.R
 			return true, nil
 		}
 	}
-	for _, id := range lib.Sources {
+	for _, id := range lib.BrowseSources() {
 		var n int
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM libraries_catalogue_members WHERE source_id=? AND key=?`, core.CatalogueSourceStorageKey(id), int64(key)).Scan(&n); err != nil {
 			return false, err
@@ -88,7 +88,7 @@ func (s *Service) SourceMember(ctx context.Context, lib core.Library, key core.R
 			return true, nil
 		}
 	}
-	return len(lib.Sources) == 0, nil
+	return len(lib.Sources) == 0 && lib.Source != core.LibraryCatalog, nil
 }
 
 func (s *Service) SetCollection(ctx context.Context, id core.LibraryID, collectionID int64) error {
