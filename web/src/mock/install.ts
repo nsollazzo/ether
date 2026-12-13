@@ -73,6 +73,7 @@ export function installMockBackend(): void {
     damagedDatabase: params.has("damaged"),
     cacheFolderFallback: params.has("cacheFolderFallback"),
     windowsCache: params.has("windowsCache"),
+    nasError: params.get("nasError") ?? undefined,
     cacheRestart: params.has("cacheRestart"),
     restore: params.get("restore") ?? undefined,
     prerolls: params.has("prerolls"),

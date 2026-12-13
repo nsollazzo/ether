@@ -96,7 +96,24 @@ export function configFieldMessage(problem: FieldError): string {
 }
 
 export function translateConfigMessage(message: string): string {
+  const unreachable = /^Can't reach the NAS at (.+)\.$/.exec(message);
+  if (unreachable) return t("Can't reach the NAS at {host}.", { host: unreachable[1] });
   switch (message) {
+    case "The NAS rejected that username or password.":
+      return t("The NAS rejected that username or password.");
+    case "That share doesn't exist.":
+      return t("That share doesn't exist.");
+    case "Enter a NAS address like smb://nas/share/folder.":
+      return t("Enter a NAS address like smb://nas/share/folder.");
+    case "Ether can't open this folder on the NAS.":
+      return t("Ether can't open this folder on the NAS.");
+    case "Ether couldn't sign in to the NAS. Check its file sharing settings.":
+      return t("Ether couldn't sign in to the NAS. Check its file sharing settings.");
+    case "The NAS cache is still connecting.":
+      return t("The NAS cache is still connecting.");
+    case "shared cache mount is unavailable or belongs to a different pool":
+      return t("Ether couldn't find the original shared cache folder.");
+
     case "is required for this service":
       return t("This service requires an address.");
     case "Ether runs as a Windows service and can't see mapped drives. Use the network path, such as \\\\nas\\share\\folder.":
@@ -119,8 +136,8 @@ export function translateConfigMessage(message: string): string {
       );
     case "Ether can't write to this folder. Check its write permissions.":
       return t("Ether can't write to this folder. Check its write permissions.");
-    case "choose an empty dedicated directory for the new shared pool":
-      return t("choose an empty dedicated directory for the new shared pool");
+    case "Choose an empty folder for the shared cache.":
+      return t("Choose an empty folder for the shared cache.");
     case "shared cache database is unavailable":
       return t("shared cache database is unavailable");
     case "cannot verify the shared cache database":

@@ -153,6 +153,7 @@ export interface FakeOptions {
   /** The cache storage changed and needs a restart. */
   cacheRestart?: boolean;
   windowsCache?: boolean;
+  nasError?: string;
   cacheFolderFallback?: boolean;
   /** Report a damaged SQLite database in the health checklist. */
   damagedDatabase?: boolean;
@@ -9657,6 +9658,28 @@ export function createFakeServer(opts: FakeOptions = {}) {
         !Array.isArray(body)
           ? { ...(prev as Record<string, unknown>), ...(body as Record<string, unknown>) }
           : body;
+      if (key === "cache" && (value as EtherConfig["cache"]).nasShare) {
+        const cache = value as EtherConfig["cache"];
+        const message =
+          opts.nasError === "password"
+            ? "The NAS rejected that username or password."
+            : opts.nasError === "unreachable"
+              ? "Can't reach the NAS at nas."
+              : "";
+        if (message) {
+          return json(
+            {
+              error: {
+                code: "validation",
+                message: "configuration is invalid",
+                fields: [{ field: "cache.nasShare", message }],
+              },
+            },
+            400,
+          );
+        }
+        if (cache.password) cache.password = "••••";
+      }
       if (
         key === "cache" &&
         opts.windowsCache &&
