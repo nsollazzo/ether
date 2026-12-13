@@ -323,6 +323,7 @@
     "one": "Titler valgt til den lokale hylde i sidste gennemløb · {count} aktiv seer overvejet",
     "other": "Titler valgt til den lokale hylde i sidste gennemløb · {count} aktive seere overvejet"
   },
+  "m_00ea2ad531db34": "Synkroniserer… {count} af {total} tilføjet",
   "m_00eab1013d53c4": "llm ollama openai resuméer søgning",
   "m_00ebab4b069ffa": "Holika Dahan og Holi",
   "m_00ebd01c1dafa4": "Startskærme viser, hvad seeren får, efter sidens regler er anvendt, og gentagne titler er fjernet.",
@@ -12139,6 +12140,7 @@
   "m_1fd9fdd6d5caf5": "Logget ind.",
   "m_1fdaa6a12d5d28": "Opsæt {app}",
   "m_1fdad0b15cb157": "Definitioner af brugerdefinerede formater",
+  "m_1fdbafbf2ad304": "Synkronisering fuldført. {count} af {total} tilføjet",
   "m_1fdc064b963229": "Holdes privat. Lad [configured] stå uændret for at beholde den gemte URL.",
   "m_1fdc62d4ba7181": "Vises ikke i nogen app endnu",
   "m_1fdceccf03ea0f": "Efter behov · {count} input",

@@ -91,7 +91,8 @@ export function sourceLabel(source: CatalogueSource) {
   return source.group === "builtin" ||
     source.group === "folder" ||
     source.group === "arr" ||
-    source.selectable
+    source.selectable ||
+    !source.owner
     ? name
     : source.group === "plugin" && source.owner.toLowerCase().includes(name.toLowerCase())
       ? source.owner

@@ -1,6 +1,6 @@
 import { isRuleComplete, isSourceComplete, newSourceFromDescriptor } from "../../lib/rules";
 import { sourceName, sourceLabel } from "./CatalogueSources";
-import { Button, Input, toast } from "@braedonsaunders/appkit-ui";
+import { Button, toast } from "@braedonsaunders/appkit-ui";
 import { ArrowLeft, Folder, Layers, Link2, ListFilter, LibraryBig, Film, Tv } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -25,7 +25,7 @@ import { LibraryMetadataSource } from "./LibraryMetadataSource";
 import { FolderSourceBrowser } from "./FolderSourceBrowser";
 import { TitlesComeFrom } from "./TitlesComeFrom";
 import { libraryListSourceID, LibraryListSourceFields } from "./LibraryListSource";
-import { LibrarySourceRow, pickerDescription } from "./LibrarySourceRow";
+import { LibrarySourcePicker, LibrarySourceRow, pickerDescription } from "./LibrarySourceRow";
 
 const LEGACY_LOCAL_FOLDER_PLUGINS = new Set([
   "community.local.folders",
@@ -295,14 +295,11 @@ export function NewLibraryDrawer({
           ))}
         </div>
       ) : (
-        <div className="space-y-4">
-          <p className="font-medium">{t("Where do titles come from?")}</p>
-          <Input
-            aria-label={t("Search sources")}
-            placeholder={t("Search sources")}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+        <LibrarySourcePicker
+          heading={t("Where do titles come from?")}
+          search={search}
+          onSearch={setSearch}
+        >
           {registry.loading && !registry.data ? <LoadingRows rows={2} /> : null}
           {registry.error ? (
             <ErrorPanel error={registry.error} onRetry={() => void registry.reload()} />
@@ -432,7 +429,7 @@ export function NewLibraryDrawer({
             to="/services/overview"
             onClick={onClose}
           />
-        </div>
+        </LibrarySourcePicker>
       )}
     </Drawer>
   );

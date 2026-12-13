@@ -316,6 +316,7 @@
   "m_00e9cdfefbf383": {
     "other": "마지막 패스에서 로컬 선반에 선택된 항목 · 활성 시청자 {count}명 고려"
   },
+  "m_00ea2ad531db34": "동기화 중… {total}개 중 {count}개 추가됨",
   "m_00eab1013d53c4": "llm ollama openai recaps search 요약 검색",
   "m_00ebab4b069ffa": "홀리카 다한과 홀리",
   "m_00ebd01c1dafa4": "홈 화면에서는 페이지 규칙을 적용하고 중복 작품을 제거한 뒤 시청자에게 표시되는 내용을 확인할 수 있습니다.",
@@ -11853,6 +11854,7 @@
   "m_1fd9fdd6d5caf5": "로그인했어요.",
   "m_1fdaa6a12d5d28": "{app} 설정",
   "m_1fdad0b15cb157": "사용자 지정 포맷 정의",
+  "m_1fdbafbf2ad304": "동기화 완료. {total}개 중 {count}개 추가됨",
   "m_1fdc064b963229": "비공개로 유지돼요. 저장된 URL을 유지하려면 [configured]를 그대로 두세요.",
   "m_1fdc62d4ba7181": "아직 어떤 앱에도 표시되지 않음",
   "m_1fdceccf03ea0f": "요청 시 · 입력 {count}개",

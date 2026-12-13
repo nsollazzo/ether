@@ -1,13 +1,12 @@
 import { Folder } from "lucide-react";
 import { FolderSourceBrowser } from "./FolderSourceBrowser";
 import { FolderSourceRows } from "./FolderSourceRows";
-import { LibrarySourceRow, pickerDescription } from "./LibrarySourceRow";
+import { LibrarySourcePicker, LibrarySourceRow, pickerDescription } from "./LibrarySourceRow";
 import { LibraryListSourceFields, libraryListSourceID } from "./LibraryListSource";
 import { isSourceComplete, newSourceFromDescriptor } from "../../lib/rules";
 import type { Source } from "../../lib/contract";
 import { sourceName, sourceLabel, tvdbSourceError } from "./CatalogueSources";
 import {
-  Input,
   Button,
   Checkbox,
   SettingsSection,
@@ -19,9 +18,10 @@ import { Link } from "react-router-dom";
 import { Drawer } from "../../components/Drawer";
 import { ErrorPanel } from "../../components/feedback";
 import { t } from "../../i18n";
+import { formatNumber } from "../../lib/format";
 import { errorMessage } from "../../lib/api";
 import { useAsync, useInterval } from "../../lib/hooks";
-import { librariesApi, type Library } from "./api";
+import { librariesApi, type CatalogueSource, type Library } from "./api";
 import {
   LibrarySourceIcon,
   SourceIcon,
@@ -29,6 +29,20 @@ import {
   catalogueCountLabel,
   sourceOwner,
 } from "./CatalogueSources";
+function arrStatus(source: CatalogueSource) {
+  const counts = {
+    count: formatNumber(source.itemCount ?? 0, 0),
+    total: formatNumber(source.listed ?? 0, 0),
+  };
+  if (source.health === "loading")
+    return source.listed ? t("Syncing… Added {count} of {total}", counts) : t("Syncing…");
+  if (source.health === "ok")
+    return source.listed
+      ? t("Sync complete. Added {count} of {total}", counts)
+      : t("Sync complete");
+  return sourceOwner(source);
+}
+
 export function TitlesComeFrom({
   library,
   sources,
@@ -137,6 +151,18 @@ export function TitlesComeFrom({
               const source = attached.find((item) => item.id === id);
               const isArr = source?.group === "arr";
               const running = source?.health === "loading";
+              const status =
+                source &&
+                (isArr
+                  ? arrStatus(source)
+                  : [
+                      running ? t("Syncing…") : null,
+                      source.itemCount !== undefined || source.listed
+                        ? catalogueCountLabel(source)
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || sourceOwner(source));
               const cap = source && catalogueCapNote(source);
               const pluginHref = source?.pluginId
                 ? `/plugins/installed?plugin=${encodeURIComponent(source.pluginId)}&tab=setup`
@@ -178,11 +204,7 @@ export function TitlesComeFrom({
                           className="text-sm text-fg-muted"
                           data-testid={cap ? "catalogue-cap-notes" : undefined}
                         >
-                          {running && !source.listed
-                            ? t("Syncing…")
-                            : source.itemCount !== undefined || source.listed
-                              ? catalogueCountLabel(source)
-                              : sourceOwner(source)}
+                          {status}
                           {cap ? `. ${cap}` : null}
                         </p>
                       ) : null}
@@ -272,13 +294,7 @@ export function TitlesComeFrom({
               }}
             />
           ) : (
-            <div className="space-y-3">
-              <Input
-                aria-label={t("Search sources")}
-                placeholder={t("Search sources")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+            <LibrarySourcePicker search={search} onSearch={setSearch}>
               {canHaveFolders && t("Folder on this server").toLocaleLowerCase().includes(query) ? (
                 <LibrarySourceRow
                   icon={<Folder size={18} />}
@@ -414,7 +430,7 @@ export function TitlesComeFrom({
                       </label>
                     ))
                 : null}
-            </div>
+            </LibrarySourcePicker>
           )}
         </Drawer>
       ) : null}

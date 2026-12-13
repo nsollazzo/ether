@@ -1,3 +1,4 @@
+import { Input } from "@braedonsaunders/appkit-ui";
 import { Check, ChevronRight } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -88,4 +89,29 @@ export function pickerDescription(source: CatalogueSource) {
   if (source.group === "collection") return t("Choose a collection");
   if (source.group === "arr") return source.mediaTypes[0] === "show" ? t("TV shows") : t("Movies");
   return textOf(source.descriptor?.hint) || sourceOwner(source);
+}
+
+export function LibrarySourcePicker({
+  heading,
+  search,
+  onSearch,
+  children,
+}: {
+  heading?: string;
+  search: string;
+  onSearch: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-4">
+      {heading ? <p className="font-medium">{heading}</p> : null}
+      <Input
+        aria-label={t("Search sources")}
+        placeholder={t("Search sources")}
+        value={search}
+        onChange={(event) => onSearch(event.target.value)}
+      />
+      {children}
+    </div>
+  );
 }

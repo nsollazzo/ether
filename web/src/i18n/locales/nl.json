@@ -323,6 +323,7 @@
     "one": "Titels gekozen voor de lokale plank in de laatste ronde · {count} actieve kijker meegenomen",
     "other": "Titels gekozen voor de lokale plank in de laatste ronde · {count} actieve kijkers meegenomen"
   },
+  "m_00ea2ad531db34": "Synchroniseren… {count} van {total} toegevoegd",
   "m_00eab1013d53c4": "llm ollama openai samenvattingen zoeken",
   "m_00ebab4b069ffa": "Holika Dahan en Holi",
   "m_00ebd01c1dafa4": "Startschermen laat zien wat een kijker krijgt nadat de paginaregels zijn toegepast en dubbele titels zijn verwijderd.",
@@ -12139,6 +12140,7 @@
   "m_1fd9fdd6d5caf5": "Ingelogd.",
   "m_1fdaa6a12d5d28": "{app} instellen",
   "m_1fdad0b15cb157": "Definities van eigen formaten",
+  "m_1fdbafbf2ad304": "Synchronisatie voltooid. {count} van {total} toegevoegd",
   "m_1fdc064b963229": "Blijft privé. Laat [configured] ongewijzigd om de opgeslagen URL te behouden.",
   "m_1fdc62d4ba7181": "Nog niet in een app te zien",
   "m_1fdceccf03ea0f": "Op aanvraag · {count} invoeren",
