@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { RestoreProgress } from "../components/ServerProgress";
 import type { StartupStatus } from "../lib/ops";
 import {
   reconnect,
@@ -221,6 +222,21 @@ describe("guided restore", () => {
 });
 
 describe("startup page", () => {
+  it("shows the restore step and the measured portion of the backup", () => {
+    const { rerender } = render(<RestoreProgress upload={40} />);
+    const upload = screen.getByRole("progressbar", { name: "Uploading backup" });
+    expect(upload).toHaveAttribute("aria-valuenow", "40");
+    expect(screen.getByRole("status")).toHaveTextContent("Uploading backup");
+
+    rerender(
+      <RestoreProgress starting status={status("importing", NEW, { completed: 3, total: 4 })} />,
+    );
+    expect(screen.getByRole("progressbar", { name: "Restoring the database" })).toHaveAttribute(
+      "aria-valuenow",
+      "75",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Restoring the database");
+  });
   it("shows a database update with its progress, then opens the console", async () => {
     renderApp("/", { startup: "migrating" });
     expect(

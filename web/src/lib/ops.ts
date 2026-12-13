@@ -12,6 +12,7 @@ export type StartupPhase =
   | "backing_up"
   | "migrating"
   | "importing"
+  | "rebuilding"
   | "checking_integrity"
   | "starting_services"
   | "ready"
@@ -47,6 +48,8 @@ export interface StartupStatus {
   /** The error itself is the owner's: recoveryApi.details after signing in. */
   failure?: { code: StartupFailureCode; recoverable?: boolean };
   restoring?: string;
+  backupCheck?: { completed: number; total: number };
+  restoreFailed?: boolean;
   version?: string;
 }
 
@@ -175,27 +178,44 @@ async function uploadBackup<T>(
   url: string,
   file: File,
   headers: Record<string, string>,
-  signal?: AbortSignal,
+  onUpload?: (percent: number | null) => void,
 ): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      body: file,
-      signal,
-      headers: {
-        ...headers,
-        "X-Ether-Request": "1",
-        "X-Ether-Backup-Name": encodeURIComponent(file.name).slice(0, 200),
-        "Content-Type": "application/octet-stream",
-      },
-    });
-  } catch (e) {
-    if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new ApiError(0, "network", t("Can't reach Ether"));
+  const requestHeaders = {
+    ...headers,
+    "X-Ether-Request": "1",
+    "X-Ether-Backup-Name": encodeURIComponent(file.name).slice(0, 200),
+    "Content-Type": "application/octet-stream",
+  };
+  // The mock backend and console test harness intercept fetch.
+  if (import.meta.env.MODE === "mock" || import.meta.env.MODE === "test") {
+    onUpload?.(null);
+    const res = await fetch(url, { method: "POST", body: file, headers: requestHeaders });
+    if (!res.ok) throw await failure(res);
+    return (await res.json()) as T;
   }
-  if (!res.ok) throw await failure(res);
-  return (await res.json()) as T;
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    for (const [name, value] of Object.entries(requestHeaders)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0)
+        onUpload?.(Math.floor((100 * event.loaded) / event.total));
+    };
+    xhr.upload.onload = () => onUpload?.(null);
+    xhr.onerror = xhr.onabort = () => reject(new ApiError(0, "network", t("Can't reach Ether")));
+    xhr.onload = async () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch (error) {
+          reject(error);
+        }
+      } else {
+        reject(await failure(new Response(xhr.responseText, { status: xhr.status })));
+      }
+    };
+    xhr.send(file);
+  });
 }
 
 export const restoreApi = {
@@ -207,11 +227,16 @@ export const restoreApi = {
   /**
    * Validates an encrypted backup download with its password into a staging folder.
    */
-  stageUpload: (file: File, password: string) =>
-    uploadBackup<StagedBackup>(API_BASE + `${BACKUPS}/restore`, file, {
-      [SESSION_HEADER]: getToken(),
-      "X-Ether-Backup-Password": base64Utf8(password),
-    }),
+  stageUpload: (file: File, password: string, onUpload?: (percent: number | null) => void) =>
+    uploadBackup<StagedBackup>(
+      API_BASE + `${BACKUPS}/restore`,
+      file,
+      {
+        [SESSION_HEADER]: getToken(),
+        "X-Ether-Backup-Password": base64Utf8(password),
+      },
+      onUpload,
+    ),
   apply: (id: string, whenIdle: boolean) =>
     apiFetch<{ ok: boolean }>(`${BACKUPS}/restore/apply/${encodeURIComponent(id)}`, {
       method: "POST",
@@ -310,9 +335,19 @@ export const recoveryApi = {
     }),
   undo: (token: string) =>
     recoveryFetch<{ ok: boolean }>("/restore/undo", token, { method: "POST" }),
-  restoreUpload: (file: File, password: string, token: string) =>
-    uploadBackup<StagedBackup>(RECOVERY + "/restore", file, {
-      ...(token ? { [RECOVERY_TOKEN]: token } : {}),
-      "X-Ether-Backup-Password": base64Utf8(password),
-    }),
+  restoreUpload: (
+    file: File,
+    password: string,
+    token: string,
+    onUpload?: (percent: number | null) => void,
+  ) =>
+    uploadBackup<StagedBackup>(
+      RECOVERY + "/restore",
+      file,
+      {
+        ...(token ? { [RECOVERY_TOKEN]: token } : {}),
+        "X-Ether-Backup-Password": base64Utf8(password),
+      },
+      onUpload,
+    ),
 };

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,5 +72,37 @@ func TestImportPendingSQLiteNoFile(t *testing.T) {
 	db := store.OpenTest(t)
 	if imported, e := ImportPending(context.Background(), db, t.TempDir()); e != nil || imported {
 		t.Fatalf("%v %v", imported, e)
+	}
+}
+
+func TestLogicalRestoreReportsWorkInOrder(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	dump, err := os.Create(filepath.Join(dataDir, LogicalDumpFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.ExportLogical(ctx, store.OpenTest(t), dump)
+	closeErr := dump.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("write backup: %v, close: %v", err, closeErr)
+	}
+
+	var stages []string
+	ctx = store.WithWorkProgress(ctx, func(name string, done, total int) {
+		if len(stages) == 0 || stages[len(stages)-1] != name {
+			stages = append(stages, name)
+		}
+		if done < 0 || done > total {
+			t.Errorf("%s: invalid progress %d/%d", name, done, total)
+		}
+	})
+	imported, err := ImportPending(ctx, store.OpenTest(t), dataDir)
+	if err != nil || !imported {
+		t.Fatalf("import: %v, imported: %t", err, imported)
+	}
+	want := []string{"restore_read", "restore_indexes", "restore_components"}
+	if !slices.Equal(stages, want) {
+		t.Fatalf("restore stages %v, want %v", stages, want)
 	}
 }
