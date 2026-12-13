@@ -97,3 +97,12 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	a.configureCache(policy)
 	return local, nil
 }
+
+// localCacheRoot is for node-local files whose usual home is the data
+// directory's cache folder, even when the media cache uses a NAS.
+func (a *App) localCacheRoot() string {
+	if a.cache != nil && a.cache.Directory() == filepath.Join(a.opts.DataDir, "cache-fallback") {
+		return a.cache.Directory()
+	}
+	return filepath.Join(a.opts.DataDir, "cache")
+}
