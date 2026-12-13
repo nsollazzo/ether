@@ -1,19 +1,8 @@
 import { isRuleComplete, isSourceComplete, newSourceFromDescriptor } from "../../lib/rules";
 import { sourceName, sourceLabel } from "./CatalogueSources";
 import { Button, Input, toast } from "@braedonsaunders/appkit-ui";
-import {
-  ArrowLeft,
-  Check,
-  ChevronRight,
-  Folder,
-  Layers,
-  Link2,
-  ListFilter,
-  LibraryBig,
-  Film,
-  Tv,
-} from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { ArrowLeft, Folder, Layers, Link2, ListFilter, LibraryBig, Film, Tv } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Drawer } from "../../components/Drawer";
 import { ErrorPanel, LoadingRows } from "../../components/feedback";
@@ -30,103 +19,19 @@ import {
   type LibraryKind,
 } from "./api";
 import { RulesPanel, type VisibilityRule } from "./browser/LibraryVisibility";
-import { SourceIcon, sourceOwner } from "./CatalogueSources";
+import { SourceIcon } from "./CatalogueSources";
 import { useStreamEvent } from "../../lib/stream";
 import { LibraryMetadataSource } from "./LibraryMetadataSource";
 import { FolderSourceBrowser } from "./FolderSourceBrowser";
 import { TitlesComeFrom } from "./TitlesComeFrom";
 import { libraryListSourceID, LibraryListSourceFields } from "./LibraryListSource";
-import { textOf } from "../../lib/extend";
+import { LibrarySourceRow, pickerDescription } from "./LibrarySourceRow";
 
 const LEGACY_LOCAL_FOLDER_PLUGINS = new Set([
   "community.local.folders",
   "tv.ether.examples.local-folders",
   "community.studio.localfiles",
 ]);
-
-function LibrarySourceRow({
-  icon,
-  title,
-  description,
-  singleLine,
-  ...control
-}: {
-  icon: ReactNode;
-  title: string;
-  description: string;
-  singleLine?: boolean;
-} & (
-  | { to: string; onClick: () => void }
-  | { onClick: () => void; disabled?: boolean; current?: boolean }
-)) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const disabled = "disabled" in control && control.disabled;
-  const current = "current" in control && control.current;
-  const props = {
-    className: `flex w-full items-center gap-3 rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-      disabled ? "opacity-50" : "cursor-pointer hover:bg-surface-hover"
-    } ${current ? "border-primary bg-surface-hover" : "border-border"}`,
-    "aria-labelledby": titleId,
-    "aria-describedby": descriptionId,
-    onClick: control.onClick,
-  };
-  const content = (
-    <>
-      <span className="grid size-5 shrink-0 place-items-center" aria-hidden>
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span id={titleId} className={`block font-medium ${singleLine ? "truncate" : ""}`}>
-          {title}
-        </span>
-        <span
-          id={descriptionId}
-          className={`block text-sm text-fg-muted ${singleLine ? "truncate" : ""}`}
-        >
-          {description}
-        </span>
-      </span>
-      {current ? (
-        <Check size={16} className="shrink-0 text-primary" aria-hidden />
-      ) : (
-        <ChevronRight size={16} className="shrink-0 text-fg-muted" aria-hidden />
-      )}
-    </>
-  );
-
-  return "to" in control ? (
-    <Link {...props} to={control.to}>
-      {content}
-    </Link>
-  ) : (
-    <button
-      {...props}
-      type="button"
-      disabled={disabled}
-      aria-current={current ? "true" : undefined}
-    >
-      {content}
-    </button>
-  );
-}
-
-function pickerDescription(source: CatalogueSource) {
-  switch (source.id) {
-    case "tmdb-movies":
-      return t("Every movie on TMDB");
-    case "tmdb-tv":
-      return t("Every show on TMDB");
-    case "manual":
-      return t("Titles you add yourself");
-    case "stevenlu":
-      return t("A public list of movies people are talking about");
-  }
-  if (source.group === "builtin" && source.enabled === false) return t("Manage in Integrations");
-  if (source.group === "collection") return t("Choose a collection");
-  if (source.group === "arr") return source.mediaTypes[0] === "show" ? t("TV shows") : t("Movies");
-  return textOf(source.descriptor?.hint) || sourceOwner(source);
-}
 
 /**
  * Create a library from the Libraries page: first choose where titles come

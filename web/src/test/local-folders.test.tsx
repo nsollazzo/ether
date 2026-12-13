@@ -38,7 +38,9 @@ describe("Local folders console UI", () => {
     expect(
       await screen.findByRole("heading", { name: "Family Media", level: 1 }, wait),
     ).toBeVisible();
-    expect(calls(fake, "POST", "/libraries").at(-1)?.body).toMatchObject({
+    expect(
+      calls(fake, "POST", "/libraries").find((call) => call.path === "/libraries")?.body,
+    ).toMatchObject({
       sources: ["tmdb-movies"],
       folderPaths: ["/srv/media/Movies", "D:\\Media\\4K", "\\\\nas\\share\\Series"],
     });
@@ -49,8 +51,9 @@ describe("Local folders console UI", () => {
 
     expect(await screen.findByRole("heading", { name: "Movies", level: 1 }, wait)).toBeVisible();
 
-    const list = await screen.findByRole("list", { name: "Library folders" }, wait);
-    const rows = within(list).getAllByRole("listitem");
+    const list = await screen.findByRole("list", { name: "Library sources" }, wait);
+    await within(list).findByText("/mnt/usb-drive/Archive", {}, wait);
+    const rows = within(list).getAllByRole("listitem").slice(1);
     expect(rows).toHaveLength(2);
 
     // Online row
@@ -74,7 +77,8 @@ describe("Local folders console UI", () => {
     });
 
     // Change offline folder path
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: "Change folder" }));
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change folder" }));
     const editDrawer = await screen.findByRole("dialog", { name: "Change folder" });
     const editPath = within(editDrawer).getByRole("textbox", { name: "Go to folder path" });
     await settleUi(() => {
@@ -87,16 +91,17 @@ describe("Local folders console UI", () => {
       expect(calls(fake, "POST", "/local-folders/roots/102/edit").at(-1)?.body).toEqual({
         path: "/srv/media/4K Archive",
       });
-      expect(screen.getByRole("list", { name: "Library folders" })).toHaveTextContent(
+      expect(screen.getByRole("list", { name: "Library sources" })).toHaveTextContent(
         "/srv/media/4K Archive",
       );
     });
 
     // Remove folder shows confirmation stating files on disk are never touched
-    const updatedRows = within(screen.getByRole("list", { name: "Library folders" })).getAllByRole(
+    const updatedRows = within(screen.getByRole("list", { name: "Library sources" })).getAllByRole(
       "listitem",
     );
-    fireEvent.click(within(updatedRows[1]!).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(updatedRows[2]!).getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
 
     expect(await screen.findByText(/Stop using.*4K Archive/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove folder", hidden: true }));
@@ -104,8 +109,8 @@ describe("Local folders console UI", () => {
     await settleUi(() => {
       expect(calls(fake, "POST", "/local-folders/roots/102/remove")).toHaveLength(1);
       expect(
-        within(screen.getByRole("list", { name: "Library folders" })).getAllByRole("listitem"),
-      ).toHaveLength(1);
+        within(screen.getByRole("list", { name: "Library sources" })).getAllByRole("listitem"),
+      ).toHaveLength(2);
     });
   });
 

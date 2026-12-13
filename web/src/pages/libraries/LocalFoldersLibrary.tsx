@@ -172,7 +172,7 @@ export function LocalNeedsLookTab({
 
   return (
     <div className="app-scroll min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-4 pb-6 pt-4 sm:px-5 lg:px-7">
+      <div className="mx-auto max-w-5xl pb-6">
         {queue.error ? (
           <ErrorPanel error={queue.error} onRetry={() => void queue.reload()} />
         ) : null}
@@ -184,10 +184,7 @@ export function LocalNeedsLookTab({
           />
         ) : null}
         {items.length > 0 ? (
-          <ul
-            aria-label={t("Unmatched files")}
-            className="divide-y divide-border rounded-xl border border-border bg-surface"
-          >
+          <ul aria-label={t("Unmatched files")} className="divide-y divide-border">
             {items.map((item) => {
               const { folder, fileName } = splitRelPath(item.relPath);
               const root = rootById.get(item.rootId);
@@ -198,43 +195,48 @@ export function LocalNeedsLookTab({
               const searching = searchingFileId === item.fileId;
 
               return (
-                <li key={item.fileId} className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="break-all font-medium text-fg">{fileName}</p>
-                      <p className="break-all text-xs text-fg-muted">
-                        {folderDisplay}
-                        {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant={searching ? "secondary" : "outline"}
-                        disabled={busy}
-                        onClick={() => setSearchingFileId(searching ? null : item.fileId)}
-                      >
-                        <Search size={13} />
-                        {t("Search for it")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void resolve(item, { type: "personal" })}
-                      >
-                        <Video size={13} />
-                        {t("It's a home video")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => void resolve(item, { type: "ignored" })}
-                      >
-                        {t("Ignore")}
-                      </Button>
-                    </div>
+                <li key={item.fileId} className="space-y-3 py-4 first:pt-0">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="overflow-x-auto font-medium text-fg">
+                      {fileName.split(/(?<=[.\/\\])/u).map((part, index) => (
+                        <Fragment key={index}>
+                          {index > 0 ? <wbr /> : null}
+                          <span className="whitespace-nowrap">{part}</span>
+                        </Fragment>
+                      ))}
+                    </p>
+                    <p className="break-all text-xs text-fg-muted">
+                      {folderDisplay}
+                      {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant={searching ? "secondary" : "outline"}
+                      disabled={busy}
+                      onClick={() => setSearchingFileId(searching ? null : item.fileId)}
+                    >
+                      <Search size={13} />
+                      {t("Search for it")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void resolve(item, { type: "personal" })}
+                    >
+                      <Video size={13} />
+                      {t("It's a home video")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void resolve(item, { type: "ignored" })}
+                    >
+                      {t("Ignore")}
+                    </Button>
                   </div>
 
                   {topGuesses.length > 0 ? (

@@ -1,8 +1,9 @@
-import { Button, confirmDialog, toast } from "@braedonsaunders/appkit-ui";
-import { Folder } from "lucide-react";
-import { useState } from "react";
+import { Button, Popover, confirmDialog, toast } from "@braedonsaunders/appkit-ui";
+import { Ellipsis, Folder, FolderOpen, Link2, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Drawer } from "../../components/Drawer";
 import { ErrorPanel } from "../../components/feedback";
+import { MenuItem } from "../plugins/MenuItem";
 import { t, tn } from "../../i18n";
 import { errorMessage } from "../../lib/api";
 import { formatNumber, parseTime } from "../../lib/format";
@@ -15,10 +16,12 @@ export function FolderSourceRows({
   libraryId,
   sources,
   onChanged,
+  children,
 }: {
   libraryId: number;
   sources: string[];
   onChanged?: () => void;
+  children?: ReactNode;
 }) {
   const folderIDs = sources.filter((id) => id.startsWith("folder:")).join(",");
   const roots = useAsync(
@@ -29,6 +32,7 @@ export function FolderSourceRows({
     root: LocalFolderRoot;
     mode: "change" | "links" | "unmatched";
   } | null>(null);
+  const [menuRoot, setMenuRoot] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const scanning = (root: LocalFolderRoot) =>
     (parseTime(root.lastScanStarted)?.getTime() ?? 0) >
@@ -59,18 +63,14 @@ export function FolderSourceRows({
   return (
     <>
       {roots.error ? <ErrorPanel error={roots.error} onRetry={() => void roots.reload()} /> : null}
-      {roots.data?.length ? (
-        <ul aria-label={t("Library folders")}>
-          {roots.data.map((root) => (
-            <li
-              key={root.id}
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 font-medium">
-                  <Folder size={16} className="shrink-0 text-fg-muted" aria-hidden />
-                  <span className="break-all">{root.path}</span>
-                </div>
+      <ul aria-label={t("Library sources")} className="divide-y divide-border">
+        {children}
+        {roots.data?.map((root) => (
+          <li key={root.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <Folder size={18} className="mt-0.5 shrink-0" aria-hidden />
+              <div className="min-w-0 space-y-0.5">
+                <p className="break-all font-medium">{root.path}</p>
                 <div className="flex flex-wrap gap-x-3 text-sm text-fg-muted">
                   <span title={root.online ? undefined : plainOfflineReason(root.offlineReason)}>
                     {!root.online ? t("Offline") : scanning(root) ? t("Scanning…") : t("Online")}
@@ -108,42 +108,67 @@ export function FolderSourceRows({
                   </p>
                 ) : null}
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy === root.id || scanning(root)}
-                  onClick={() => void mutate(root, () => localFoldersApi.rescanRoot(root.id))}
-                >
-                  {t("Rescan")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDrawer({ root, mode: "change" })}
-                >
-                  {t("Change folder")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDrawer({ root, mode: "links" })}
-                >
-                  {t("Link folder")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy === root.id}
-                  onClick={() => void remove(root)}
-                >
-                  {t("Remove")}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy === root.id || scanning(root)}
+                onClick={() => void mutate(root, () => localFoldersApi.rescanRoot(root.id))}
+              >
+                {t("Rescan")}
+              </Button>
+              <Popover
+                open={menuRoot === root.id}
+                onOpenChange={(open) => setMenuRoot(open ? root.id : null)}
+                align="end"
+                className="w-52 p-1"
+                trigger={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={t("More actions")}
+                    aria-haspopup="menu"
+                    aria-expanded={menuRoot === root.id}
+                    onClick={() => setMenuRoot(menuRoot === root.id ? null : root.id)}
+                  >
+                    <Ellipsis size={18} />
+                  </Button>
+                }
+              >
+                <div role="menu" aria-label={root.path}>
+                  <MenuItem
+                    icon={<FolderOpen size={14} />}
+                    label={t("Change folder")}
+                    onClick={() => {
+                      setMenuRoot(null);
+                      setDrawer({ root, mode: "change" });
+                    }}
+                  />
+                  <MenuItem
+                    icon={<Link2 size={14} />}
+                    label={t("Links may open…")}
+                    onClick={() => {
+                      setMenuRoot(null);
+                      setDrawer({ root, mode: "links" });
+                    }}
+                  />
+                  <MenuItem
+                    icon={<Trash2 size={14} />}
+                    label={t("Remove")}
+                    danger
+                    disabled={busy === root.id}
+                    onClick={() => {
+                      setMenuRoot(null);
+                      void remove(root);
+                    }}
+                  />
+                </div>
+              </Popover>
+            </div>
+          </li>
+        ))}
+      </ul>
       {drawer ? (
         <Drawer
           open
@@ -153,7 +178,7 @@ export function FolderSourceRows({
             drawer.mode === "unmatched"
               ? t("Unmatched files")
               : drawer.mode === "links"
-                ? t("Link folder")
+                ? t("Links may open…")
                 : t("Change folder")
           }
         >
