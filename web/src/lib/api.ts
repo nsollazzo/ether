@@ -213,6 +213,7 @@ export class ApiError extends Error {
   status: number;
   code: string;
   fields?: FieldError[];
+  configSaveFailure = false;
   phase?: string;
   /** The parsed error response, for endpoints that explain more (e.g. flow validation). */
   body?: unknown;
@@ -355,6 +356,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       /^(PUT|PATCH)$/.test(init.method ?? "") &&
       /^\/config(?:\/|$)/.test(path)
     ) {
+      error.configSaveFailure = true;
       window.dispatchEvent(new CustomEvent(CONFIG_SAVE_FAILURE, { detail: error }));
     }
     throw error;

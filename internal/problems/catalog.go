@@ -153,6 +153,8 @@ var (
 	metadataHeadline        = defN("library.metadata.headline", "{name} couldn't fill in details for {count} title", "{name} couldn't fill in details for {count} titles")
 	pluginJobSummary        = def("plugin.job.summary", "The {name} plugin's task “{job}” failed more than once.")
 	pluginJobSummaryBare    = def("plugin.job.summary_no_job", "A background task of the {name} plugin failed more than once.")
+	cacheFolderSummary      = def("cache.folder_unavailable.summary", "Ether is using its default cache folder because it couldn't open {name}. {reason}")
+	cacheFolderSummaryOff   = def("cache.folder_unavailable.summary_off", "Ether is running without a disk cache because it couldn't open {name}. {reason}")
 	dbFolderSummary         = def("system.database_shared_folder.summary", "The shared folder ({name}) can interrupt library updates. Move Ether's data folder to a local disk for reliable storage.")
 	dockerDBFolderSummary   = def("system.database_shared_folder.summary_docker", "The shared folder ({name}) can interrupt library updates. Move /config to a named Docker volume for reliable storage.")
 	diskSummary             = def("system.disk_low.summary", "{name} is {percent}% full. When it fills up, Ether can't save settings, backups or video.")
@@ -494,9 +496,9 @@ var catalog = map[string]spec{
 		headline: fixed(def("cache.folder_unavailable.headline", "Ether couldn't open the cache folder")),
 		summary: func(r *record) text {
 			if r.Facts["passThrough"] == "true" {
-				return def("cache.folder_unavailable.summary_off", "Ether is running without a disk cache because it couldn't open {name}. {reason}").with("name", r.Subject.Name, "reason", r.Facts["reason"])
+				return cacheFolderSummaryOff.with("name", r.Subject.Name, "reason", r.Facts["reason"])
 			}
-			return def("cache.folder_unavailable.summary", "Ether is using its default cache folder because it couldn't open {name}. {reason}").with("name", r.Subject.Name, "reason", r.Facts["reason"])
+			return cacheFolderSummary.with("name", r.Subject.Name, "reason", r.Facts["reason"])
 		},
 		fixes: []fixSpec{link(def("cache.folder_unavailable.fix.settings", "Open Cache settings"), "/cache")},
 	},

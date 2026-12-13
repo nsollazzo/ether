@@ -96,9 +96,6 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	cache.SetDiskUsage(disk)
 	cache.SetEventBus(a.eventBus)
 	a.vault = a.clusterVault(ctx, local, shared)
-	if a.cacheStartupIssue != nil {
-		policy.Storage = "local"
-	}
 	a.configureCache(policy)
 	return local, nil
 }

@@ -89,6 +89,21 @@ describe("Cache management", () => {
     await waitFor(() => expect(fake.state.config.cache.storage).toBe("shared"));
     expect(fake.state.config.cache.dir).toBe("/mnt/ether-cache");
   });
+  it("shows a cache folder validation error beside the input without a generic banner", async () => {
+    renderApp("/cache", { windowsCache: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit policy" }, WAIT));
+    const dialog = screen.getByRole("dialog", { name: "Edit cache policy" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Shared NAS/ }));
+    const folder = within(dialog).getByLabelText("NAS mount path on this node");
+    fireEvent.change(folder, { target: { value: "Z:\\" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save policy" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Ether runs as a Windows service and can't see mapped drives.",
+    );
+    expect(folder).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).queryByText("Something went wrong")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("configuration is invalid")).not.toBeInTheDocument();
+  });
   it("allows NAS storage on a standalone server without cluster setup", async () => {
     const { fake } = renderApp("/cache");
     fireEvent.click(await screen.findByRole("button", { name: "Edit policy" }, WAIT));

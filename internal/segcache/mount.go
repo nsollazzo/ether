@@ -77,8 +77,21 @@ func checkSharedFolder(dir string) error {
 func checkMountWrite(dir string) error {
 	f, err := os.CreateTemp(dir, ".ether-write-check-*")
 	if err == nil {
-		closeErr := f.Close()
-		err = errors.Join(closeErr, os.Remove(f.Name()))
+		if err := errors.Join(f.Close(), os.Remove(f.Name())); err != nil {
+			return errWriteFolder
+		}
+		return nil
 	}
-	return mountPathError(systemMountPlatform{}, dir, err, true)
+	platform := systemMountPlatform{}
+	if platform.shareSignInFailed(dir, err) {
+		// A share can allow reads and deny writes. Check whether Ether can
+		// open the folder before reporting a sign-in problem.
+		read, openErr := os.Open(dir)
+		if openErr == nil {
+			_ = read.Close()
+			return errWriteFolder
+		}
+		return mountPathError(platform, dir, openErr, false)
+	}
+	return mountPathError(platform, dir, err, true)
 }

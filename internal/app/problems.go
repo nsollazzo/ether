@@ -108,7 +108,7 @@ func (a *App) reportCacheStartupIssue(ctx context.Context, svc *problems.Service
 			Text:    issue.reason.Error(),
 			Facts: map[string]string{
 				"reason":      issue.reason.Error(),
-				"passThrough": strconv.FormatBool(a.cache.PassThrough()),
+				"passThrough": strconv.FormatBool(!a.cache.HasDiskBackend()),
 			},
 		})
 	} else {

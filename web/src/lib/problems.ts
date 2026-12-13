@@ -8,6 +8,7 @@ import { localized, t, tc } from "../i18n";
 import type { AdminsSession } from "./admins";
 import { API_BASE, apiBlob, apiFetch } from "./api";
 import type { HealthLevel } from "./health";
+import { translateConfigMessage } from "./config-fields";
 import { PROBLEM_TEXT } from "./problemText";
 import { useStreamEvent } from "./stream";
 
@@ -151,7 +152,11 @@ export function problemText(
   english: string,
 ): string {
   if (!key || !Object.hasOwn(PROBLEM_TEXT, key)) return english;
-  return PROBLEM_TEXT[key]!(params ?? {});
+  const localized =
+    key.startsWith("problems.cache.folder_unavailable.") && typeof params?.reason === "string"
+      ? { ...params, reason: translateConfigMessage(params.reason) }
+      : params;
+  return PROBLEM_TEXT[key]!(localized ?? {});
 }
 
 export const problemHeadline = (p: ProblemSummary) =>

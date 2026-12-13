@@ -14,8 +14,8 @@ import (
 func (a *App) openMediaFiles(disk segcache.DiskUsageFunc) error {
 	dir := filepath.Join(a.cache.Directory(), "plugin-media")
 	legacy := filepath.Join(a.opts.DataDir, "blobcache")
-	persistent := !a.cache.PassThrough()
-	if persistent && !a.cache.Shared() {
+	persistent := a.cache.HasDiskBackend()
+	if persistent && !a.cache.Shared() && a.cacheStartupIssue == nil {
 		// A same-volume rename adopts the complete store, including open-ended
 		// resumable downloads and index metadata, without copying media.
 		if src, err := os.Lstat(legacy); err == nil && src.IsDir() {
@@ -49,7 +49,7 @@ func (a *App) openMediaFiles(disk segcache.DiskUsageFunc) error {
 // Cross-volume import reads, copies and verifies cached media. Even one
 // file can be large, so only do this after the listener is ready.
 func (a *App) importLegacyMediaFiles(ctx context.Context) {
-	if a.cache.PassThrough() {
+	if !a.cache.HasDiskBackend() || a.cacheStartupIssue != nil {
 		return
 	}
 	legacy := filepath.Join(a.opts.DataDir, "blobcache")

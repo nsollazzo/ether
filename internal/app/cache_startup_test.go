@@ -62,9 +62,9 @@ func TestCacheStartupFallback(t *testing.T) {
 			if _, err := a.openStartupCache(ctx, cfg); err != nil {
 				t.Fatal(err)
 			}
-			if a.cache.Directory() != fallback || a.cache.Shared() || a.cache.PassThrough() != tc.blockDefault {
+			if a.cache.Directory() != fallback || a.cache.Shared() || a.cache.HasDiskBackend() == tc.blockDefault {
 				t.Fatalf("unexpected cache backend: folder %q, shared %v, pass-through %v",
-					a.cache.Directory(), a.cache.Shared(), a.cache.PassThrough())
+					a.cache.Directory(), a.cache.Shared(), !a.cache.HasDiskBackend())
 			}
 			if issue := a.cacheStartupIssue; issue == nil || issue.dir != unavailable || issue.reason == nil {
 				t.Fatalf("missing startup issue for %q: %+v", unavailable, issue)

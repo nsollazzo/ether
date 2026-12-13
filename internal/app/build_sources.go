@@ -44,7 +44,7 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 
 	legacyDir := filepath.Join(dataDir, "nzb")
 	var migrated atomic.Bool
-	if m, ok := local.(vault.Migrator); ok {
+	if m, ok := local.(vault.Migrator); ok && a.cacheStartupIssue == nil {
 		migrationCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		done := make(chan struct{})
 		go func() {

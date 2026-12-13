@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowUpRight, HardDrive, Network, Settings2, Sparkles } from
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app-context";
+import { useInlineConfigError } from "../../components/ConfigProblems";
 import { MoreOptions } from "../../components/ConfigSection";
 import { Drawer } from "../../components/Drawer";
 import { RestartButton } from "../../components/RestartDrawer";
@@ -24,6 +25,8 @@ import { PageTabBar, SubtabNav, pageGutters, useRouteTab } from "../../component
 import { Workspace } from "../../components/workspace";
 import { localized, t, tn, tx } from "../../i18n";
 import { api, apiFetch, ApiError } from "../../lib/api";
+import { configFieldMessage } from "../../lib/config-fields";
+
 import { formatBytes, formatNumber } from "../../lib/format";
 import { useAsync, useInterval } from "../../lib/hooks";
 import type { ReleaseInfo } from "../../lib/releases";
@@ -264,9 +267,20 @@ export default function Cache() {
   const [unit, setUnit] = useState<"GiB" | "TiB">("GiB");
   const [busy, setBusy] = useState<string | null>(null);
   const cacheConflict = error instanceof ApiError && error.status === 409;
+  const fields = error instanceof ApiError ? error.fields : undefined;
+  const dirProblem =
+    editor === "policy" ? fields?.find(({ field }) => field === "cache.dir") : undefined;
+  const dirError = dirProblem && configFieldMessage(dirProblem);
+  useInlineConfigError(
+    error,
+    dirProblem && fields?.every(({ field }) => field === "cache.dir") ? fields : undefined,
+  );
   const activeDirectory = live.data?.directory ?? config.data?.cache.dir ?? "";
   const disk = useAsync(() => api.disk(activeDirectory), [activeDirectory]);
-  const patch = (v: Partial<Policy>) => setDraft((d) => (d ? { ...d, ...v } : d));
+  const patch = (v: Partial<Policy>) => {
+    if (dirProblem && (v.dir !== undefined || v.storage !== undefined)) setError(null);
+    setDraft((d) => (d ? { ...d, ...v } : d));
+  };
 
   async function save() {
     const saved = config.data?.cache;
@@ -1373,7 +1387,10 @@ export default function Cache() {
       />
       <Drawer
         open={editor !== null}
-        onClose={() => setEditor(null)}
+        onClose={() => {
+          setError(null);
+          setEditor(null);
+        }}
         title={
           editor === "profiles"
             ? t("Choose a cache profile")
@@ -1403,6 +1420,7 @@ export default function Cache() {
                 variant="ghost"
                 onClick={() => {
                   reset();
+                  setError(null);
                   setEditor(null);
                   setProfileChoice(null);
                 }}
@@ -1510,12 +1528,15 @@ export default function Cache() {
                     : t("Cache directory")
                 }
                 htmlFor="cache-dir"
+                error={dirError}
                 hint={t(
                   "Changing storage or its folder requires a node restart. Existing cache bytes stay in their original folder.",
                 )}
               >
                 <Input
                   id="cache-dir"
+                  aria-invalid={dirError ? true : undefined}
+                  aria-describedby={dirError ? "cache-dir-error" : undefined}
                   value={draft.dir}
                   onChange={(e) => patch({ dir: e.target.value })}
                   placeholder={draft.storage === "shared" ? "/mnt/media-cache" : undefined}

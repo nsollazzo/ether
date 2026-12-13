@@ -152,6 +152,7 @@ export interface FakeOptions {
   viewers?: number;
   /** The cache storage changed and needs a restart. */
   cacheRestart?: boolean;
+  windowsCache?: boolean;
   /** Report a damaged SQLite database in the health checklist. */
   damagedDatabase?: boolean;
   /** Start with a restore report ("restored", "failed") or a scheduled restore ("pending"). */
@@ -9654,6 +9655,28 @@ export function createFakeServer(opts: FakeOptions = {}) {
         !Array.isArray(body)
           ? { ...(prev as Record<string, unknown>), ...(body as Record<string, unknown>) }
           : body;
+      if (
+        key === "cache" &&
+        opts.windowsCache &&
+        /^[zZ]:/.test((value as EtherConfig["cache"]).dir)
+      ) {
+        return json(
+          {
+            error: {
+              code: "validation",
+              message: "configuration is invalid",
+              fields: [
+                {
+                  field: "cache.dir",
+                  message:
+                    "Ether runs as a Windows service and can't see mapped drives. Use the network path, such as \\\\nas\\share\\folder.",
+                },
+              ],
+            },
+          },
+          400,
+        );
+      }
       if (
         key === "plex" &&
         body !== null &&

@@ -33,7 +33,7 @@ func (a *App) validateExtraScoped(c config.Config, sections []string) []admin.Fi
 			}
 		}
 	}
-	if check("cache") && c.Cache.Dir != "" {
+	if check("cache") && (c.Cache.Storage != "shared" || c.Cache.Dir != "") {
 		var err error
 		if c.Cache.Storage == "shared" {
 			err = segcache.ValidateSharedMount(c.Cache.Dir, a.db)

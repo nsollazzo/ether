@@ -92,10 +92,48 @@ export function configFieldTarget(field: string, index = settingsIndex(), item?:
 }
 
 export function configFieldMessage(problem: FieldError): string {
-  switch (problem.message) {
+  return translateConfigMessage(problem.message);
+}
+
+export function translateConfigMessage(message: string): string {
+  switch (message) {
     case "is required for this service":
       return t("This service requires an address.");
+    case "Ether runs as a Windows service and can't see mapped drives. Use the network path, such as \\\\nas\\share\\folder.":
+      return t(
+        "Ether runs as a Windows service and can't see mapped drives. Use the network path, such as \\\\nas\\share\\folder.",
+      );
+    case "The Ether service account can't sign in to this share. It needs an account the NAS accepts.":
+      return t(
+        "The Ether service account can't sign in to this share. It needs an account the NAS accepts.",
+      );
+    case "This folder doesn't exist on this server or in its container. Mount the share there first.":
+      return t(
+        "This folder doesn't exist on this server or in its container. Mount the share there first.",
+      );
+    case "Choose a folder for the cache.":
+      return t("Choose a folder for the cache.");
+    case "Ether can't open this folder. Check the path and make sure the folder is available.":
+      return t(
+        "Ether can't open this folder. Check the path and make sure the folder is available.",
+      );
+    case "Ether can't write to this folder. Check its write permissions.":
+      return t("Ether can't write to this folder. Check its write permissions.");
+    case "choose an empty dedicated directory for the new shared pool":
+      return t("choose an empty dedicated directory for the new shared pool");
+    case "shared cache database is unavailable":
+      return t("shared cache database is unavailable");
+    case "cannot verify the shared cache database":
+      return t("cannot verify the shared cache database");
+    case "this directory does not expose this server's cache pool marker; mount the original NAS share":
+      return t(
+        "this directory does not expose this server's cache pool marker; mount the original NAS share",
+      );
+    case "Save the Shared NAS settings before starting Ether with this folder.":
+      return t("Save the Shared NAS settings before starting Ether with this folder.");
+    case "Ether opened the configured cache folder":
+      return t("Ether opened the configured cache folder");
     default:
-      return problem.message;
+      return message;
   }
 }
