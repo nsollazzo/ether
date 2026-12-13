@@ -291,3 +291,27 @@ func (s *smbFiles) diskUsage() (int64, int64, error) {
 	}
 	return int64(info.TotalBlockCount() * info.FragmentSize()), int64(info.AvailableBlockCount() * info.FragmentSize()), nil
 }
+
+// RecoverNAS initializes an offline pool after startup, then publishes it
+// atomically to cache callers. An active pool reconnects on its next operation.
+func (c *Cache) RecoverNAS(ctx context.Context) error {
+	if c.shared == nil || c.shared.smb == nil {
+		return nil
+	}
+	for delay := time.Second; !c.shared.ready.Load(); delay = min(delay*2, time.Minute) {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := c.shared.initialize(attempt)
+		cancel()
+		if err == nil {
+			return nil
+		}
+	}
+	return nil
+}

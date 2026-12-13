@@ -282,6 +282,9 @@ func (c *Cache) GetContext(ctx context.Context, releaseID string, segment int) (
 		return nil, false
 	}
 	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			return fallback.GetContext(ctx, releaseID, segment)
+		}
 		return c.shared.get(ctx, releaseID, segment)
 	}
 	st := c.stripe(releaseID, segment)
@@ -483,6 +486,11 @@ func (c *Cache) PutParts(releaseID string, segment int, head, data []byte) error
 	}
 	if off {
 		return nil
+	}
+	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			return fallback.PutParts(releaseID, segment, head, data)
+		}
 	}
 	lease := ""
 	if pool != nil {
@@ -958,6 +966,12 @@ func (c *Cache) Close() error {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
+	if c.shared != nil && c.shared.smb != nil {
+		c.shared.smb.Close()
+		if c.shared.fallback != nil {
+			_ = c.shared.fallback.Close()
+		}
+	}
 	if c.evictStop != nil {
 		c.evictStopOnce.Do(func() {
 			close(c.evictStop)

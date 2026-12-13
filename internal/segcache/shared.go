@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -63,10 +64,15 @@ const reclaimStale = 10 * 60 // seconds
 type sharedCache struct {
 	beforeUnlink func() // tests: runs between an eviction's commit and its unlinks
 
-	db    *sql.DB
-	node  string
-	token string
-	c     *Cache
+	db       *sql.DB
+	node     string
+	token    string // published by ready after initialization
+	ready    atomic.Bool
+	files    fileStore
+	smb      *smbFiles
+	fallback *Cache
+	root     string
+	c        *Cache
 	// Guarded by c.mu. Only this process's active transient pins are renewed.
 	active  map[string]map[string]bool
 	touches map[sharedTouch]time.Time // pending recency updates, guarded by c.mu
@@ -84,50 +90,86 @@ type sharedTouch struct {
 // random names. No SQLite database is placed on the NAS.
 // Each mount must expose the same marker created by the first pool member.
 func OpenShared(dir string, budget int64, db *sql.DB, node string, logger *slog.Logger) (*Cache, error) {
+	return openShared(dir, dir, budget, db, node, logger, nil)
+}
+
+// OpenNAS keeps the pool dormant if the NAS is offline at startup. Its local
+// fallback is used until the background worker verifies and opens the pool.
+func OpenNAS(dir string, nas NAS, budget int64, db *sql.DB, node string, logger *slog.Logger) (*Cache, error, error) {
+	files, err := newSMBFiles(nas)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := openShared(dir, ".", budget, db, node, logger, files)
+	if c == nil {
+		files.Close()
+		return nil, nil, err
+	}
+	return c, err, nil
+}
+
+func openShared(dir, root string, budget int64, db *sql.DB, node string, logger *slog.Logger, smb *smbFiles) (*Cache, error) {
 	if db == nil || node == "" {
 		return nil, errors.New("shared cache requires a database and node identity")
 	}
-	if !filepath.IsAbs(dir) {
+	if smb == nil && !filepath.IsAbs(dir) {
 		return nil, errors.New("shared cache requires an absolute mounted directory")
-	}
-	if err := checkSharedFolder(dir); err != nil {
-		return nil, err
-	}
-	if err := checkMountWrite(dir); err != nil {
-		return nil, err
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	c := &Cache{dir: dir, logger: logger.With("component", "shared-cache"), budget: max(budget, 0), now: time.Now, protectTTL: defaultProtectTTL}
-	s := &sharedCache{db: db, node: node, c: c, active: map[string]map[string]bool{}}
+	c := &Cache{dir: dir, dataDir: filepath.Join(root, "shared-data"), logger: logger.With("component", "shared-cache"), budget: max(budget, 0), now: time.Now, protectTTL: defaultProtectTTL}
+	s := &sharedCache{db: db, node: node, c: c, active: map[string]map[string]bool{}, root: root, files: localFiles{}, smb: smb}
 	c.shared = s
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if smb != nil {
+		s.files = smb
+	}
+	ctx, cancel := s.context()
 	defer cancel()
+	err := s.initialize(ctx)
+	if err != nil && smb == nil {
+		return nil, err
+	}
+	if err != nil {
+		s.fallback, _ = Open(dir, budget, logger)
+		if s.fallback == nil {
+			s.fallback = OpenPassThrough(dir, logger)
+		}
+	}
+	c.initEvictWorker(false)
+	return c, err
+}
+
+func (s *sharedCache) initialize(ctx context.Context) error {
+	if err := checkPoolFolder(ctx, s.files, s.root); err != nil {
+		return err
+	}
+	if err := writePoolProbe(ctx, s.files, s.root); err != nil {
+		return err
+	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "segcache:pool"); err != nil {
+			return err
+		}
 		var token string
 		err := tx.QueryRowContext(ctx, `SELECT token FROM segcache_pool WHERE id=1`).Scan(&token)
 		if errors.Is(err, sql.ErrNoRows) {
 			token = randomName()
-			// Never adopt a directory belonging to another cluster or a local cache.
-			if _, e := os.Stat(filepath.Join(dir, "data")); e == nil {
-				return errors.New("choose a dedicated empty directory for the shared cache; local caches are not adopted")
+			if s.smb == nil {
+				if _, e := os.Stat(filepath.Join(s.root, "data")); e == nil {
+					return errors.New("choose a dedicated empty directory for the shared cache; local caches are not adopted")
+				}
+			} else {
+				entries, e := s.files.ReadDir(ctx, s.root)
+				if e != nil {
+					return e
+				}
+				if len(entries) != 0 {
+					return errors.New("choose an empty dedicated directory for the new shared pool")
+				}
 			}
-			marker := filepath.Join(dir, ".ether-shared-cache")
-			f, e := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-			if e != nil {
+			if e := writePoolFile(ctx, s.files, filepath.Join(s.root, ".ether-shared-cache"), []byte(token), nil); e != nil {
 				return fmt.Errorf("initialize shared cache marker: %w", e)
-			}
-			_, e = f.WriteString(token)
-			if e == nil {
-				e = f.Sync()
-			}
-			ce := f.Close()
-			if e == nil {
-				e = ce
-			}
-			if e != nil {
-				return e
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO segcache_pool(id,token) VALUES(1,?)`, token); err != nil {
 				return err
@@ -135,19 +177,40 @@ func OpenShared(dir string, budget int64, db *sql.DB, node string, logger *slog.
 		} else if err != nil {
 			return err
 		}
+		if err := s.checkMarker(ctx, token); err != nil {
+			return err
+		}
 		s.token = token
-		return s.checkMount()
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	c.dataDir = filepath.Join(dir, "shared-data")
-	if err = os.MkdirAll(c.dataDir, 0755); err != nil {
-		return nil, err
+	if err := s.files.MkdirAll(ctx, s.c.dataDir, 0755); err != nil {
+		return err
 	}
-	c.initEvictWorker(false)
-	return c, nil
+	s.ready.Store(true)
+	return nil
 }
+
+func (c *Cache) NASReady() bool {
+	return c.shared != nil && c.shared.smb != nil && c.shared.ready.Load()
+}
+
+func (c *Cache) NASDiskUsage() DiskUsageFunc {
+	if c.shared != nil && c.shared.smb != nil {
+		return c.shared.smb.diskUsage
+	}
+	return nil
+}
+
+func (s *sharedCache) localFallback() *Cache {
+	if s.ready.Load() {
+		return nil
+	}
+	return s.fallback
+}
+
 func randomName() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -156,12 +219,29 @@ func randomName() string {
 	return hex.EncodeToString(b[:])
 }
 func (s *sharedCache) checkMount() error {
-	b, err := os.ReadFile(filepath.Join(s.c.dir, ".ether-shared-cache"))
-	if err != nil || string(b) != s.token {
+	ctx, cancel := s.context()
+	defer cancel()
+	return s.checkMountContext(ctx)
+}
+
+func (s *sharedCache) checkMountContext(ctx context.Context) error {
+	if !s.ready.Load() {
+		return errors.New("The NAS cache is still connecting.")
+	}
+	return s.checkMarker(ctx, s.token)
+}
+
+func (s *sharedCache) checkMarker(ctx context.Context, token string) error {
+	b, err := s.files.ReadFile(ctx, filepath.Join(s.root, ".ether-shared-cache"))
+	if err != nil || string(b) != token {
+		if s.smb != nil && err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		return errors.New("shared cache mount is unavailable or belongs to a different pool")
 	}
 	return nil
 }
+
 func (s *sharedCache) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -214,10 +294,14 @@ func (s *sharedCache) get(ctx context.Context, id string, seg int) ([]byte, bool
 	if err != nil || !validFile(file) || ctx.Err() != nil {
 		return s.miss()
 	}
-	if s.checkMount() != nil || ctx.Err() != nil {
+	if s.checkMountContext(ctx) != nil || ctx.Err() != nil {
 		return s.miss()
 	}
-	b, err := readSegment(s.path(file), size)
+	raw, err := s.files.ReadFile(ctx, s.path(file))
+	if err != nil {
+		return s.miss()
+	}
+	b, err := decodeSegment(raw, size)
 	if err != nil || ctx.Err() != nil {
 		return s.miss()
 	}
@@ -274,10 +358,15 @@ func (s *sharedCache) peek(id string, seg, n int) ([]byte, int64, bool) {
 	var file string
 	var size int64
 	err := s.db.QueryRowContext(ctx, `SELECT file,size FROM segcache_segments WHERE release_id=? AND segment=?`, id, seg).Scan(&file, &size)
-	if err != nil || !validFile(file) || size < 0 || s.checkMount() != nil {
+	if err != nil || !validFile(file) || size < 0 || s.checkMountContext(ctx) != nil {
 		return nil, 0, false
 	}
-	prefix, err := peekSegment(s.path(file), size, n)
+	f, err := s.files.OpenFile(ctx, s.path(file), os.O_RDONLY, 0)
+	if err != nil {
+		return nil, 0, false
+	}
+	defer f.Close()
+	prefix, err := peekOpenSegment(f, size, n)
 	if err != nil {
 		return nil, 0, false
 	}
@@ -297,10 +386,10 @@ func (s *sharedCache) has(id string, seg int) bool {
 	ctx, cancel := s.context()
 	defer cancel()
 	var file string
-	if s.db.QueryRowContext(ctx, `SELECT file FROM segcache_segments WHERE release_id=? AND segment=?`, id, seg).Scan(&file) != nil || !validFile(file) || s.checkMount() != nil {
+	if s.db.QueryRowContext(ctx, `SELECT file FROM segcache_segments WHERE release_id=? AND segment=?`, id, seg).Scan(&file) != nil || !validFile(file) || s.checkMountContext(ctx) != nil {
 		return false
 	}
-	_, err := os.Stat(s.path(file))
+	_, err := s.files.Stat(ctx, s.path(file))
 	return err == nil
 }
 func (s *sharedCache) put(id string, seg int, head, b []byte, lease string) error {
@@ -327,21 +416,21 @@ func (s *sharedCache) put(id string, seg int, head, b []byte, lease string) erro
 	if budget > 0 && n > budget {
 		return ErrTooLarge
 	}
-	if err := s.checkMount(); err != nil {
-		return err
-	}
 	ctx, cancel := s.context()
 	defer cancel()
+	if err := s.checkMountContext(ctx); err != nil {
+		return err
+	}
 	file := randomName()
 	path := s.path(file)
 	// Journal allocations before disk IO so a crash leaves discoverable garbage.
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO segcache_files(file,created) VALUES(?,?)`, file, time.Now().Unix()); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	if err := s.files.MkdirAll(ctx, filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	if err := writeSharedSegment(path, head, b); err != nil {
+	if err := writePoolFile(ctx, s.files, path, head, b); err != nil {
 		return err
 	}
 	var err error
@@ -399,7 +488,9 @@ func (s *sharedCache) unlink(file string) error {
 	}
 
 	// Caller only supplies immutable versions that are no longer referenced.
-	if err := os.Remove(s.path(file)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	ctx, cancel := s.context()
+	defer cancel()
+	if err := s.files.Remove(ctx, s.path(file)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	ctx, cancel := s.context()
@@ -1116,45 +1207,62 @@ func (c *Cache) SharedPinTx(ctx context.Context, tx *sql.Tx, id, reason string, 
 // ValidateSharedMount checks a proposed mount without creating a pool or moving
 // bytes. A missing marker on an existing pool is a different/unmounted share.
 func ValidateSharedMount(dir string, db *sql.DB) error {
+	return validateSharedFiles(dir, localFiles{}, db)
+}
+
+func ValidateNAS(nas NAS, db *sql.DB) error {
+	files, err := newSMBFiles(nas)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	return validateSharedFiles(".", files, db)
+}
+
+func validateSharedFiles(dir string, files fileStore, db *sql.DB) error {
 	if db == nil {
 		return errors.New("shared cache database is unavailable")
 	}
-	if err := checkSharedFolder(dir); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := checkPoolFolder(ctx, files, dir); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	var token string
 	err := db.QueryRowContext(ctx, `SELECT token FROM segcache_pool WHERE id=1`).Scan(&token)
 	if errors.Is(err, sql.ErrNoRows) {
-		entries, e := os.ReadDir(dir)
+		entries, e := files.ReadDir(ctx, dir)
 		if e != nil {
-			return mountPathError(systemMountPlatform{}, dir, e, false)
+			return poolPathError(files, dir, e)
 		}
 		if len(entries) > 0 {
 			return errors.New("choose an empty dedicated directory for the new shared pool")
 		}
-		return checkMountWrite(dir)
+		return writePoolProbe(ctx, files, dir)
 	}
 	if err != nil {
 		return errors.New("cannot verify the shared cache database")
 	}
-	b, err := os.ReadFile(filepath.Join(dir, ".ether-shared-cache"))
+	b, err := files.ReadFile(ctx, filepath.Join(dir, ".ether-shared-cache"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return mountPathError(systemMountPlatform{}, dir, err, false)
+		return poolPathError(files, dir, err)
 	}
 	if err != nil || string(b) != token {
 		return errors.New("this directory does not expose this server's cache pool marker; mount the original NAS share")
 	}
-	return checkMountWrite(dir)
+	return writePoolProbe(ctx, files, dir)
 }
 
-func writeSharedSegment(path string, head, b []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+func writePoolFile(ctx context.Context, files fileStore, path string, head, b []byte) error {
+	f, err := files.OpenFile(ctx, path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
-	err = writeSegmentParts(f, head, b)
+	if filepath.Base(path) == ".ether-shared-cache" {
+		_, err = f.Write(head)
+	} else {
+		err = writeSegmentParts(f, head, b)
+	}
 	if err == nil {
 		err = f.Sync()
 	}

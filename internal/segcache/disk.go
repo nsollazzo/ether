@@ -99,7 +99,7 @@ func writeSegmentTemp(dir string, seg int, head, data []byte) (string, error) {
 // data, then the payload, without joining head and data. The header and head
 // go out in one write; a head of up to segmentHeadInline bytes needs no
 // allocation.
-func writeSegmentParts(f *os.File, head, data []byte) error {
+func writeSegmentParts(f io.Writer, head, data []byte) error {
 	var inline [headerSize + segmentHeadInline]byte
 	b := inline[:0]
 	if len(head) > segmentHeadInline {
@@ -128,6 +128,10 @@ func readSegment(path string, size int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeSegment(b, size)
+}
+
+func decodeSegment(b []byte, size int64) ([]byte, error) {
 	if len(b) < headerSize || int64(len(b)) != size+headerSize || [4]byte(b[:4]) != headerMagic {
 		return nil, errCorrupt
 	}
@@ -148,6 +152,10 @@ func peekSegment(path string, size int64, n int) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return peekOpenSegment(f, size, n)
+}
+
+func peekOpenSegment(f cacheFile, size int64, n int) ([]byte, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
