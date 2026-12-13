@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,7 +196,7 @@ func cloneRule(r core.LibraryExclusion) core.LibraryExclusion {
 
 func cloneLibrary(lib core.Library) core.Library {
 	lib.PresentOverrides.Adapters = maps.Clone(lib.PresentOverrides.Adapters)
-	lib.Sources = append([]string(nil), lib.Sources...)
+	lib.Sources = slices.Clone(lib.Sources)
 	if len(lib.Rules) > 0 {
 		rules := make([]core.LibraryExclusion, len(lib.Rules))
 		for i, r := range lib.Rules {

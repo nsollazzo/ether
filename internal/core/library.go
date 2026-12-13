@@ -64,7 +64,8 @@ func (l Library) FolderOnly() bool {
 // union, maintained transactionally by the scanner for each library.
 func (l Library) BrowseSources() []string {
 	if !l.HasFolderSources() {
-		if l.Source == LibraryCatalog && len(l.Sources) == 0 {
+		// An explicitly empty declaration still scopes reads to this library.
+		if l.Source == LibraryCatalog && l.Sources != nil && len(l.Sources) == 0 {
 			return []string{LocalCatalogueSource(l.ID)}
 		}
 		return l.Sources
