@@ -375,7 +375,7 @@ func (a *App) runningCacheConfig() config.Cache {
 }
 func (a *App) cacheRestartRequired() bool {
 	p := a.cfg.Get().EffectiveCache()
-	return p.Dir != a.cache.Directory() || (p.Storage == "shared") != a.cache.Shared()
+	return a.cacheStartupIssue != nil || p.Dir != a.cache.Directory() || (p.Storage == "shared") != a.cache.Shared()
 }
 
 // clearReleaseCache is mounted only under the authenticated owner extension.

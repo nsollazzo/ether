@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"github.com/braedonsaunders/ether/internal/admin"
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
+	"github.com/braedonsaunders/ether/internal/segcache"
+	"github.com/braedonsaunders/ether/internal/vault"
+)
+
+type cacheStartupIssue struct {
+	dir    string
+	reason error
+}
+
+func (a *App) openStartupCache(ctx context.Context, cfg config.Config) (vault.Store, error) {
+	configured := cfg.Cache
+	persistent := a.cfg.OperatorPolicy().Allows(operatorpolicy.PersistentCache)
+	local, err := a.tryCacheBackend(ctx, configured, cfg.SharedCache != nil, !persistent, false)
+	if err == nil {
+		return local, nil
+	}
+	a.cacheStartupIssue = &cacheStartupIssue{dir: configured.Dir, reason: err}
+	a.log.Warn("Could not open the configured cache folder", "folder", configured.Dir, "err", err)
+
+	fallback := configured
+	fallback.Dir = config.Defaults(a.opts.DataDir).Cache.Dir
+	fallback.Storage = "local"
+	if persistent && filepath.Clean(fallback.Dir) != filepath.Clean(configured.Dir) {
+		local, err = a.tryCacheBackend(ctx, fallback, false, false, false)
+		if err == nil {
+			return local, nil
+		}
+		a.log.Warn("Could not open the default cache folder", "folder", fallback.Dir, "err", err)
+	}
+	fallback.Mode = "off"
+	return a.tryCacheBackend(ctx, fallback, false, true, true)
+}
+
+func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPolicy, passThrough, independentVault bool) (vault.Store, error) {
+	dir := policy.Dir
+	var (
+		cache *segcache.Cache
+		err   error
+	)
+	switch {
+	case passThrough:
+		cache = segcache.OpenPassThrough(dir, a.log)
+	case policy.Storage == "shared":
+		if !sharedPolicy {
+			return nil, errors.New("Save the Shared NAS settings before starting Ether with this folder.")
+		}
+		cache, err = segcache.OpenShared(dir, policy.BudgetBytes, a.db, a.cacheNodeID(), a.log)
+	default:
+		if err = segcache.ValidateLocalMount(dir); err == nil {
+			cache, err = segcache.Open(dir, policy.BudgetBytes, a.log)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	vaultDir := filepath.Join(dir, "vault")
+	if independentVault {
+		// Release records still need a place to live when media caching is off.
+		vaultDir = filepath.Join(a.opts.DataDir, "vault")
+	}
+	a.cache = cache
+	shared := policy.Storage == "shared"
+	local, err := vault.Open(ctx, vault.Options{
+		Dir: vaultDir, DB: a.db, Sealer: a.cfg,
+		NodeID: a.cacheNodeID(), Shared: shared, CapBytes: policy.LibraryBudgetBytes,
+		Logger: a.log.With("component", "vault"), Events: a.eventBus,
+		PinnedReleases: a.vaultPinnedReleases(shared),
+	})
+	if err != nil {
+		_ = cache.Close()
+		return nil, fmt.Errorf("open release library: %w", err)
+	}
+	disk := a.opts.diskUsage
+	if disk == nil {
+		disk = func() (int64, int64, error) { return admin.DiskUsage(dir) }
+	}
+	closeStart := len(a.closers)
+	a.closers = append(a.closers, func() { _ = cache.Close() })
+	if err := a.openMediaFiles(disk); err != nil {
+		a.closers = a.closers[:closeStart]
+		_ = cache.Close()
+		return nil, fmt.Errorf("open media cache: %w", err)
+	}
+	cache.SetDiskUsage(disk)
+	cache.SetEventBus(a.eventBus)
+	a.vault = a.clusterVault(ctx, local, shared)
+	if a.cacheStartupIssue != nil {
+		policy.Storage = "local"
+	}
+	a.configureCache(policy)
+	return local, nil
+}

@@ -8,14 +8,13 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/blobcache"
-	"github.com/braedonsaunders/ether/internal/operatorpolicy"
 	"github.com/braedonsaunders/ether/internal/segcache"
 )
 
 func (a *App) openMediaFiles(disk segcache.DiskUsageFunc) error {
 	dir := filepath.Join(a.cache.Directory(), "plugin-media")
 	legacy := filepath.Join(a.opts.DataDir, "blobcache")
-	persistent := a.cfg.OperatorPolicy().Allows(operatorpolicy.PersistentCache)
+	persistent := !a.cache.PassThrough()
 	if persistent && !a.cache.Shared() {
 		// A same-volume rename adopts the complete store, including open-ended
 		// resumable downloads and index metadata, without copying media.
@@ -50,7 +49,7 @@ func (a *App) openMediaFiles(disk segcache.DiskUsageFunc) error {
 // Cross-volume import reads, copies and verifies cached media. Even one
 // file can be large, so only do this after the listener is ready.
 func (a *App) importLegacyMediaFiles(ctx context.Context) {
-	if !a.cfg.OperatorPolicy().Allows(operatorpolicy.PersistentCache) {
+	if a.cache.PassThrough() {
 		return
 	}
 	legacy := filepath.Join(a.opts.DataDir, "blobcache")

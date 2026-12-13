@@ -223,6 +223,9 @@ func OpenPassThrough(dir string, logger *slog.Logger) *Cache {
 	}
 }
 
+// PassThrough reports whether this cache runs without a disk backend.
+func (c *Cache) PassThrough() bool { return c.passThrough }
+
 func openLocal(dir string, budget int64, logger *slog.Logger, now func() time.Time) (*Cache, error) {
 	if logger == nil {
 		logger = slog.Default()
