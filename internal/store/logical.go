@@ -467,6 +467,7 @@ func ImportLogical(ctx context.Context, db *sql.DB, r io.Reader) (err error) {
 		tables++
 		total += n
 	}
+	WorkProgress(ctx, "restore_indexes", 0, 0)
 	if err := resumeTriggers(ctx, tx, d, suspended, restored); err != nil {
 		return err
 	}

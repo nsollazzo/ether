@@ -118,10 +118,12 @@ func beginRestoreHooks(ctx context.Context, tx *sql.Tx) (func(context.Context, *
 		}
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
-		for _, after := range afters {
+		WorkProgress(ctx, "restore_components", 0, len(afters))
+		for i, after := range afters {
 			if err := after(ctx, tx); err != nil {
 				return err
 			}
+			WorkProgress(ctx, "restore_components", i+1, len(afters))
 		}
 		return nil
 	}, nil

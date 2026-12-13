@@ -27,6 +27,7 @@ const (
 	PhaseBackingUp         Phase = "backing_up"         // safety copy before migrating
 	PhaseMigrating         Phase = "migrating"          // applying database updates
 	PhaseImporting         Phase = "importing"          // importing a restored dump
+	PhaseRebuilding        Phase = "rebuilding"         // restoring derived database data
 	PhaseCheckingIntegrity Phase = "checking_integrity" // checking a restored database
 	PhaseStartingServices  Phase = "starting_services"
 	PhaseReady             Phase = "ready"
@@ -90,8 +91,17 @@ type Status struct {
 	Database *Database  `json:"database,omitempty"`
 	Failure  *Failure   `json:"failure,omitempty"`
 	// Restoring names the backup being restored.
-	Restoring string `json:"restoring,omitempty"`
-	Version   string `json:"version,omitempty"`
+	Restoring     string       `json:"restoring,omitempty"`
+	BackupCheck   *BackupCheck `json:"backupCheck,omitempty"`
+	RestoreFailed bool         `json:"restoreFailed,omitempty"`
+	Version       string       `json:"version,omitempty"`
+}
+
+// BackupCheck measures compressed bytes read while opening a saved backup.
+// Total is zero when the remaining verification work cannot be counted.
+type BackupCheck struct {
+	Completed int64 `json:"completed"`
+	Total     int64 `json:"total"`
 }
 
 // Tracker holds a start's status. It is safe for concurrent use.
@@ -118,6 +128,7 @@ var messages = map[Phase]string{
 	PhaseBackingUp:         "Saving a safety copy of the database before updating it",
 	PhaseMigrating:         "Updating the database",
 	PhaseImporting:         "Importing the restored data",
+	PhaseRebuilding:        "Rebuilding indexes",
 	PhaseCheckingIntegrity: "Checking the restored database",
 	PhaseStartingServices:  "Starting services",
 	PhaseReady:             "Ether is ready",
@@ -133,6 +144,18 @@ func (t *Tracker) Begin() {
 	now := t.now().UTC()
 	db, version := t.st.Database, t.st.Version
 	t.st = Status{Phase: PhaseStarting, Message: messages[PhaseStarting], Started: now, Since: now, Database: db, Version: version}
+}
+
+func (t *Tracker) CheckBackup(done, total int64) {
+	t.update(func(s *Status) { s.BackupCheck = &BackupCheck{Completed: done, Total: total} })
+}
+
+func (t *Tracker) EndBackupCheck() {
+	t.update(func(s *Status) { s.BackupCheck = nil })
+}
+
+func (t *Tracker) RestoreFailed(failed bool) {
+	t.update(func(s *Status) { s.RestoreFailed = failed })
 }
 
 // Set moves to phase, clearing the previous phase's details.
