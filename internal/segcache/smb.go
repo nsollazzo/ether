@@ -174,6 +174,9 @@ func (s *smbFiles) connection(ctx context.Context) (*smb2.Share, error) {
 }
 
 func (s *smbFiles) result(share *smb2.Share, err error) error {
+	if err == nil {
+		return nil
+	}
 	var transport *protocol.TransportError
 	status := smbStatus(err)
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.As(err, &transport) &&
@@ -240,8 +243,12 @@ func (f smbFile) Stat() (fs.FileInfo, error) {
 	info, err := f.File.Stat(f.ctx)
 	return info, f.store.result(f.share, err)
 }
-func (f smbFile) Sync() error  { return f.store.result(f.share, f.File.Sync(f.ctx)) }
-func (f smbFile) Close() error { return f.store.result(f.share, f.File.Close(f.ctx)) }
+func (f smbFile) Sync() error { return f.store.result(f.share, f.File.Sync(f.ctx)) }
+func (f smbFile) Close() error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(f.ctx), 500*time.Millisecond)
+	defer cancel()
+	return f.store.result(f.share, f.File.Close(ctx))
+}
 
 func (s *smbFiles) OpenFile(ctx context.Context, name string, flags int, mode fs.FileMode) (cacheFile, error) {
 	return smbOp(ctx, s, func(share *smb2.Share) (cacheFile, error) {

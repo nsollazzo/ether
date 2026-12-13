@@ -224,7 +224,14 @@ func OpenPassThrough(dir string, logger *slog.Logger) *Cache {
 }
 
 // HasDiskBackend reports whether the cache opened a disk backend.
-func (c *Cache) HasDiskBackend() bool { return !c.passThrough }
+func (c *Cache) HasDiskBackend() bool {
+	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			return !fallback.passThrough
+		}
+	}
+	return !c.passThrough
+}
 
 func openLocal(dir string, budget int64, logger *slog.Logger, now func() time.Time) (*Cache, error) {
 	if logger == nil {
@@ -386,6 +393,9 @@ func (c *Cache) GetContext(ctx context.Context, releaseID string, segment int) (
 // still caught by Get when the block is actually read.
 func (c *Cache) Peek(releaseID string, segment, n int) ([]byte, int64, bool) {
 	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			return fallback.Peek(releaseID, segment, n)
+		}
 		return c.shared.peek(releaseID, segment, n)
 	}
 	st := c.stripe(releaseID, segment)
@@ -440,6 +450,9 @@ func (c *Cache) Peek(releaseID string, segment, n int) ([]byte, int64, bool) {
 // Has reports whether the segment exists, discovering one disk entry if needed.
 func (c *Cache) Has(releaseID string, segment int) bool {
 	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			return fallback.Has(releaseID, segment)
+		}
 		return c.shared.has(releaseID, segment)
 	}
 	st := c.stripe(releaseID, segment)
@@ -794,6 +807,11 @@ func (c *Cache) peekReleaseDisk(ctx context.Context, id string) core.ReleaseCach
 // SetBudget changes the budget (<=0 = unlimited) and evicts immediately if
 // the cache is now over it.
 func (c *Cache) SetBudget(budget int64) {
+	if c.shared != nil {
+		if fallback := c.shared.localFallback(); fallback != nil {
+			fallback.SetBudget(budget)
+		}
+	}
 	var pending pendingCacheEvents
 	c.mu.Lock()
 	c.budget = max(budget, 0)

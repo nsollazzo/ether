@@ -289,6 +289,10 @@ export default function Cache() {
   useInlineConfigError(error, dirProblems);
   const activeDirectory = live.data?.directory ?? config.data?.cache.dir ?? "";
   const disk = useAsync(() => api.disk(activeDirectory), [activeDirectory]);
+  const draftUsesActiveDisk =
+    draft?.storage === "shared" && draft.nasShare
+      ? draft.nasShare === live.data?.policy?.nasShare
+      : draft?.dir === activeDirectory;
   const patch = (v: Partial<Policy>) => {
     if (
       dirProblems?.length &&
@@ -309,7 +313,9 @@ export default function Cache() {
         (Object.keys(draft) as (keyof Policy)[])
           .filter(
             (key) =>
-              key !== "memoryBytes" && JSON.stringify(draft[key]) !== JSON.stringify(saved[key]),
+              key !== "memoryBytes" &&
+              !(key === "dir" && draft.storage === "shared" && draft.nasShare) &&
+              JSON.stringify(draft[key]) !== JSON.stringify(saved[key]),
           )
           .map((key) => [key, draft[key]]),
       );
@@ -1630,14 +1636,14 @@ export default function Cache() {
                     {t(
                       "A disk budget of 0 allows unlimited space. Choose No disk cache under Back to presets to turn it off.",
                     )}
-                    {disk.data && draft.dir === activeDirectory && (
+                    {disk.data && draftUsesActiveDisk && (
                       <span className="mt-1.5 flex items-center gap-1.5 text-xs text-fg-muted">
                         <HardDrive size={12} aria-hidden />
                         {t("{size} currently free", { size: formatBytes(disk.data.freeBytes) })}
                       </span>
                     )}
                     {disk.data &&
-                      draft.dir === activeDirectory &&
+                      draftUsesActiveDisk &&
                       enabled &&
                       draft.budgetBytes > 0 &&
                       draft.budgetBytes - used > disk.data.freeBytes && (

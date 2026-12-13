@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -168,7 +169,10 @@ func (s *sharedCache) initialize(ctx context.Context) error {
 					return errors.New("Choose an empty folder for the shared cache.")
 				}
 			}
-			if e := writePoolFile(ctx, s.files, filepath.Join(s.root, ".ether-shared-cache"), []byte(token), nil); e != nil {
+			if e := writePoolFile(ctx, s.files, filepath.Join(s.root, ".ether-shared-cache"), 0600, func(w io.Writer) error {
+				_, err := io.WriteString(w, token)
+				return err
+			}); e != nil {
 				return fmt.Errorf("initialize shared cache marker: %w", e)
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO segcache_pool(id,token) VALUES(1,?)`, token); err != nil {
@@ -191,10 +195,6 @@ func (s *sharedCache) initialize(ctx context.Context) error {
 	}
 	s.ready.Store(true)
 	return nil
-}
-
-func (c *Cache) NASReady() bool {
-	return c.shared != nil && c.shared.smb != nil && c.shared.ready.Load()
 }
 
 func (c *Cache) NASDiskUsage() DiskUsageFunc {
@@ -430,7 +430,9 @@ func (s *sharedCache) put(id string, seg int, head, b []byte, lease string) erro
 	if err := s.files.MkdirAll(ctx, filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	if err := writePoolFile(ctx, s.files, path, head, b); err != nil {
+	if err := writePoolFile(ctx, s.files, path, 0644, func(w io.Writer) error {
+		return writeSegmentParts(w, head, b)
+	}); err != nil {
 		return err
 	}
 	var err error
@@ -1251,16 +1253,12 @@ func validateSharedFiles(dir string, files fileStore, db *sql.DB) error {
 	return writePoolProbe(ctx, files, dir)
 }
 
-func writePoolFile(ctx context.Context, files fileStore, path string, head, b []byte) error {
-	f, err := files.OpenFile(ctx, path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+func writePoolFile(ctx context.Context, files fileStore, path string, mode os.FileMode, write func(io.Writer) error) error {
+	f, err := files.OpenFile(ctx, path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
-	if filepath.Base(path) == ".ether-shared-cache" {
-		_, err = f.Write(head)
-	} else {
-		err = writeSegmentParts(f, head, b)
-	}
+	err = write(f)
 	if err == nil {
 		err = f.Sync()
 	}

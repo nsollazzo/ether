@@ -319,6 +319,7 @@ func UnredactConfig(next, prev config.Config) (config.Config, []FieldError) {
 	}
 	sameNAS := func(a, b config.Cache) bool { return a.NASShare == b.NASShare && a.Username == b.Username }
 	if next.Cache.Storage == "local" || next.Cache.NASShare == "" {
+		out.Cache.NASShare = ""
 		out.Cache.Username, out.Cache.Password = "", ""
 	} else {
 		out.Cache.Password = errs.restore("cache.password", next.Cache.Password, priorCache.Password,
