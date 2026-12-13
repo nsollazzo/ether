@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getLocale, t, tn } from "../../i18n";
+import { translateConfigMessage } from "../../lib/config-fields";
 import type { ProblemLogLine, TimelineEntry } from "../../lib/problems";
 
 const KIND_ICON = {
@@ -85,7 +86,7 @@ function TimelineStep({
   // A step about one Play links to it in Activity › History.
   const playId = entry.detail?.playId || entry.detail?.sessionId;
   const reason = entry.detail?.reportReason;
-  let message = entry.text;
+  let message = translateConfigMessage(entry.text);
   if (reason) message = reportReasonLabel(reason);
   else if (entry.kind === "action" && entry.text === "Report dismissed")
     message = t("Report dismissed");

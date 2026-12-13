@@ -268,13 +268,11 @@ export default function Cache() {
   const [busy, setBusy] = useState<string | null>(null);
   const cacheConflict = error instanceof ApiError && error.status === 409;
   const fields = error instanceof ApiError ? error.fields : undefined;
-  const dirProblem =
-    editor === "policy" ? fields?.find(({ field }) => field === "cache.dir") : undefined;
+  const dirProblems =
+    editor === "policy" ? fields?.filter(({ field }) => field === "cache.dir") : undefined;
+  const dirProblem = dirProblems?.[0];
   const dirError = dirProblem && configFieldMessage(dirProblem);
-  useInlineConfigError(
-    error,
-    dirProblem && fields?.every(({ field }) => field === "cache.dir") ? fields : undefined,
-  );
+  useInlineConfigError(error, dirProblems);
   const activeDirectory = live.data?.directory ?? config.data?.cache.dir ?? "";
   const disk = useAsync(() => api.disk(activeDirectory), [activeDirectory]);
   const patch = (v: Partial<Policy>) => {

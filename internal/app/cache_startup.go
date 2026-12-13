@@ -21,7 +21,7 @@ type cacheStartupIssue struct {
 func (a *App) openStartupCache(ctx context.Context, cfg config.Config) (vault.Store, error) {
 	configured := cfg.Cache
 	persistent := a.cfg.OperatorPolicy().Allows(operatorpolicy.PersistentCache)
-	local, err := a.tryCacheBackend(ctx, configured, cfg.SharedCache != nil, !persistent, false)
+	local, err := a.tryCacheBackend(ctx, configured, cfg.SharedCache != nil, !persistent)
 	if err == nil {
 		return local, nil
 	}
@@ -32,17 +32,20 @@ func (a *App) openStartupCache(ctx context.Context, cfg config.Config) (vault.St
 	fallback.Dir = config.Defaults(a.opts.DataDir).Cache.Dir
 	fallback.Storage = "local"
 	if persistent && filepath.Clean(fallback.Dir) != filepath.Clean(configured.Dir) {
-		local, err = a.tryCacheBackend(ctx, fallback, false, false, false)
+		local, err = a.tryCacheBackend(ctx, fallback, false, false)
 		if err == nil {
 			return local, nil
 		}
 		a.log.Warn("Could not open the default cache folder", "folder", fallback.Dir, "err", err)
 	}
+	// Playback still needs the release library and other small files.
+	// Keep them away from the unusable default folder in pass-through mode.
+	fallback.Dir = filepath.Join(a.opts.DataDir, "cache-fallback")
 	fallback.Mode = "off"
-	return a.tryCacheBackend(ctx, fallback, false, true, true)
+	return a.tryCacheBackend(ctx, fallback, false, true)
 }
 
-func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPolicy, passThrough, independentVault bool) (vault.Store, error) {
+func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPolicy, passThrough bool) (vault.Store, error) {
 	dir := policy.Dir
 	var (
 		cache *segcache.Cache
@@ -65,15 +68,10 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 		return nil, err
 	}
 
-	vaultDir := filepath.Join(dir, "vault")
-	if independentVault {
-		// Release records still need a place to live when media caching is off.
-		vaultDir = filepath.Join(a.opts.DataDir, "vault")
-	}
 	a.cache = cache
 	shared := policy.Storage == "shared"
 	local, err := vault.Open(ctx, vault.Options{
-		Dir: vaultDir, DB: a.db, Sealer: a.cfg,
+		Dir: filepath.Join(dir, "vault"), DB: a.db, Sealer: a.cfg,
 		NodeID: a.cacheNodeID(), Shared: shared, CapBytes: policy.LibraryBudgetBytes,
 		Logger: a.log.With("component", "vault"), Events: a.eventBus,
 		PinnedReleases: a.vaultPinnedReleases(shared),

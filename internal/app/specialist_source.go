@@ -72,6 +72,7 @@ func (a *App) buildSourceRole(ctx context.Context, cfg config.Config) error {
 	if err = a.buildSources(ctx, cfg); err != nil {
 		return err
 	}
+	cfg.Cache = a.runningCacheConfig()
 	a.resolver.SetBus(bus)
 	a.sourceProber, err = transcode.NewSourceProber(transcode.SourceProbeOptions{FFprobePath: cfg.Transcode.FFprobePath, FFmpegPath: cfg.Transcode.FFmpegPath})
 	if err != nil {

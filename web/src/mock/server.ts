@@ -90,7 +90,7 @@ import {
 import { createMetadataMock } from "./metadata";
 import { createExperienceMock } from "./experience";
 import { createMaintenance } from "./maintenance";
-import { createProblemsMock } from "./problems";
+import { createProblemsMock, windowsMappedCacheError } from "./problems";
 import { createOpsMock, UNREACHABLE } from "./ops";
 import { createReleaseConsoleMock } from "./releases";
 import { createQualityMock } from "./quality";
@@ -153,6 +153,7 @@ export interface FakeOptions {
   /** The cache storage changed and needs a restart. */
   cacheRestart?: boolean;
   windowsCache?: boolean;
+  cacheFolderFallback?: boolean;
   /** Report a damaged SQLite database in the health checklist. */
   damagedDatabase?: boolean;
   /** Start with a restore report ("restored", "failed") or a scheduled restore ("pending"). */
@@ -1159,6 +1160,7 @@ export function createFakeServer(opts: FakeOptions = {}) {
   const problemsMock = createProblemsMock({
     empty: opts.problemsEmpty,
     sharedDatabaseFolder: opts.sharedDatabaseFolder,
+    cacheFolderFallback: opts.cacheFolderFallback,
     viewerReports: opts.viewerReports,
     sourceCooldown: opts.sourceCooldown,
     consolidated: opts.problemsConsolidated,
@@ -9665,13 +9667,7 @@ export function createFakeServer(opts: FakeOptions = {}) {
             error: {
               code: "validation",
               message: "configuration is invalid",
-              fields: [
-                {
-                  field: "cache.dir",
-                  message:
-                    "Ether runs as a Windows service and can't see mapped drives. Use the network path, such as \\\\nas\\share\\folder.",
-                },
-              ],
+              fields: [{ field: "cache.dir", message: windowsMappedCacheError }],
             },
           },
           400,
