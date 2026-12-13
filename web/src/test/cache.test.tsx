@@ -82,7 +82,7 @@ describe("Cache management", () => {
     const { fake } = renderApp("/cache", { cluster: true });
     fireEvent.click(await screen.findByRole("button", { name: "Edit policy" }, WAIT));
     fireEvent.click(screen.getByRole("radio", { name: /Shared NAS/ }));
-    fireEvent.change(screen.getByLabelText("NAS mount path on this node"), {
+    fireEvent.change(screen.getByLabelText("Share"), {
       target: { value: "/mnt/ether-cache" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
@@ -94,7 +94,7 @@ describe("Cache management", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit policy" }, WAIT));
     const dialog = screen.getByRole("dialog", { name: "Edit cache policy" });
     fireEvent.click(within(dialog).getByRole("radio", { name: /Shared NAS/ }));
-    const folder = within(dialog).getByLabelText("NAS mount path on this node");
+    const folder = within(dialog).getByLabelText("Share");
     fireEvent.change(folder, { target: { value: "Z:\\" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save policy" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
@@ -110,8 +110,8 @@ describe("Cache management", () => {
     const nas = screen.getByRole("radio", { name: /Shared NAS/ });
     expect(nas).toBeEnabled();
     fireEvent.click(nas);
-    expect(screen.getByText(/No cluster is required/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("NAS mount path on this node"), {
+    expect(screen.getByText("Enter a NAS share or choose a folder you already mounted.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Share"), {
       target: { value: "/Volumes/media/ether-cache" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
