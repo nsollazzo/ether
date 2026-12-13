@@ -90,9 +90,11 @@ func OpenShared(dir string, budget int64, db *sql.DB, node string, logger *slog.
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("shared cache requires an absolute mounted directory")
 	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("shared cache mount is unavailable: %s", dir)
+	if err := checkSharedFolder(dir); err != nil {
+		return nil, err
+	}
+	if err := checkMountWrite(dir); err != nil {
+		return nil, err
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -102,7 +104,7 @@ func OpenShared(dir string, budget int64, db *sql.DB, node string, logger *slog.
 	c.shared = s
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err = s.tx(ctx, func(tx *sql.Tx) error {
+	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var token string
 		err := tx.QueryRowContext(ctx, `SELECT token FROM segcache_pool WHERE id=1`).Scan(&token)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1117,32 +1119,34 @@ func ValidateSharedMount(dir string, db *sql.DB) error {
 	if db == nil {
 		return errors.New("shared cache database is unavailable")
 	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return errors.New("mount the NAS directory on this node before saving")
+	if err := checkSharedFolder(dir); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var token string
-	err = db.QueryRowContext(ctx, `SELECT token FROM segcache_pool WHERE id=1`).Scan(&token)
+	err := db.QueryRowContext(ctx, `SELECT token FROM segcache_pool WHERE id=1`).Scan(&token)
 	if errors.Is(err, sql.ErrNoRows) {
 		entries, e := os.ReadDir(dir)
 		if e != nil {
-			return e
+			return mountPathError(systemMountPlatform{}, dir, e, false)
 		}
 		if len(entries) > 0 {
 			return errors.New("choose an empty dedicated directory for the new shared pool")
 		}
-		return nil
+		return checkMountWrite(dir)
 	}
 	if err != nil {
 		return errors.New("cannot verify the shared cache database")
 	}
 	b, err := os.ReadFile(filepath.Join(dir, ".ether-shared-cache"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return mountPathError(systemMountPlatform{}, dir, err, false)
+	}
 	if err != nil || string(b) != token {
 		return errors.New("this directory does not expose this server's cache pool marker; mount the original NAS share")
 	}
-	return nil
+	return checkMountWrite(dir)
 }
 
 func writeSharedSegment(path string, head, b []byte) error {
