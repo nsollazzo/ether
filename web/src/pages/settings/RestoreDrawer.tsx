@@ -272,7 +272,7 @@ export function RestoreDrawer({
               {t("The password chosen when this backup was downloaded. Ether doesn't keep it.")}
             </p>
           </div>
-          <MutationError error={error} />
+          <MutationError error={error} title={t("This backup can't be restored")} />
         </form>
       );
       footer = (
@@ -397,7 +397,7 @@ export function RestoreDrawer({
             waitForIdle={waitForIdle}
             onWaitForIdle={setWaitForIdle}
           />
-          <MutationError error={error} />
+          <MutationError error={error} title={t("This backup can't be restored")} />
         </div>
       );
       footer = (

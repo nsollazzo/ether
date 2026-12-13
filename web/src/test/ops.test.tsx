@@ -1,6 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { RestoreProgress } from "../components/ServerProgress";
 import type { StartupStatus } from "../lib/ops";
 import {
   reconnect,
@@ -222,21 +221,44 @@ describe("guided restore", () => {
 });
 
 describe("startup page", () => {
-  it("shows the restore step and the measured portion of the backup", () => {
-    const { rerender } = render(<RestoreProgress upload={40} />);
-    const upload = screen.getByRole("progressbar", { name: "Uploading backup" });
-    expect(upload).toHaveAttribute("aria-valuenow", "40");
-    expect(screen.getByRole("status")).toHaveTextContent("Uploading backup");
-
-    rerender(
-      <RestoreProgress starting status={status("importing", NEW, { completed: 3, total: 4 })} />,
+  it("shows the backup check step and how much Ether has read", async () => {
+    let checking = false;
+    renderApp("/", { startup: "failed:database_corrupt" }, (fake) => {
+      const fetch = fake.fetch;
+      fake.fetch = async (input, init) => {
+        const url = String(input);
+        if (url.includes("/startup/recovery/restore/snapshot/") && init?.method === "POST") {
+          checking = true;
+          return new Promise<Response>(() => {});
+        }
+        if (url.endsWith("/startup-status") && checking)
+          return Response.json(
+            status("failed", OLD, {
+              failure: { code: "database_corrupt", recoverable: true },
+              backupCheck: { completed: 2, total: 5 },
+            }),
+          );
+        return fetch(input, init);
+      };
+    });
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse battery" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: /Restore the backup from/ }))[0]!,
     );
-    expect(screen.getByRole("progressbar", { name: "Restoring the database" })).toHaveAttribute(
+    const confirm = await screen.findByRole("dialog", { name: "Restore this backup?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Restore and start" }));
+    expect(await screen.findByText("40%", {}, LONG)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Checking the backup" })).toHaveAttribute(
       "aria-valuenow",
-      "75",
+      "40",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Restoring the database");
+    expect(screen.getByText("Checking the backup", { exact: true })).toBeInTheDocument();
   });
+
   it("shows a database update with its progress, then opens the console", async () => {
     renderApp("/", { startup: "migrating" });
     expect(

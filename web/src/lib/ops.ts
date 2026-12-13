@@ -163,13 +163,15 @@ export async function isEncryptedBackup(file: Blob): Promise<boolean> {
 }
 
 async function failure(res: Response): Promise<ApiError> {
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: { code?: string; message?: string };
-  };
+  return requestFailure(res.status, await res.json().catch(() => null));
+}
+
+function requestFailure(status: number, data: unknown): ApiError {
+  const payload = data as { error?: { code?: string; message?: string } } | null;
   return new ApiError(
-    res.status,
-    data.error?.code ?? "http",
-    data.error?.message ?? t("Request failed ({status})", { status: res.status }),
+    status,
+    payload?.error?.code ?? "http",
+    payload?.error?.message ?? t("Request failed ({status})", { status }),
   );
 }
 
@@ -198,21 +200,27 @@ async function uploadBackup<T>(
     xhr.open("POST", url);
     for (const [name, value] of Object.entries(requestHeaders)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0)
-        onUpload?.(Math.floor((100 * event.loaded) / event.total));
+      const size = event.lengthComputable ? event.total : file.size;
+      if (size > 0) onUpload?.(Math.min(100, Math.floor((100 * event.loaded) / size)));
     };
     xhr.upload.onload = () => onUpload?.(null);
     xhr.onerror = xhr.onabort = () => reject(new ApiError(0, "network", t("Can't reach Ether")));
-    xhr.onload = async () => {
+    xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as T);
         } catch (error) {
           reject(error);
         }
-      } else {
-        reject(await failure(new Response(xhr.responseText, { status: xhr.status })));
+        return;
       }
+      let payload: unknown = null;
+      try {
+        payload = JSON.parse(xhr.responseText) as unknown;
+      } catch {
+        // Gateways can return a non-JSON error page.
+      }
+      reject(requestFailure(xhr.status, payload));
     };
     xhr.send(file);
   });

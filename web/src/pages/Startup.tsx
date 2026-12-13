@@ -195,6 +195,7 @@ function Recovery({
     undo: RecoveryBackups["undo"];
   } | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [restoreError, setRestoreError] = useState<unknown>(null);
   const [action, setAction] = useState<string | null>(null);
   const [upload, setUpload] = useState<number | null>(null);
   const busy = action !== null;
@@ -209,7 +210,7 @@ function Recovery({
 
   useEffect(() => {
     if (!restartFailed || status?.phase !== "failed") return;
-    setError(new Error(t("Ether couldn't finish restoring this backup.")));
+    setRestoreError(new Error(t("Ether couldn't finish restoring this backup.")));
     setAction(null);
     setStarted(false);
     setRestoring(false);
@@ -233,14 +234,14 @@ function Recovery({
     setAction(choice);
     setRestoring(true);
     setBaseline(status?.started ?? null);
-    setError(null);
+    setRestoreError(null);
     try {
       await fn();
       setStarted(true);
     } catch (e) {
       if (e instanceof ApiError && e.code === "bad_password")
-        setError(new Error(t("That password doesn't match this backup.")));
-      else setError(e);
+        setRestoreError(new Error(t("That password doesn't match this backup.")));
+      else setRestoreError(e);
       setAction(null);
       setRestoring(false);
     } finally {
@@ -334,6 +335,7 @@ function Recovery({
           </Alert>
         ) : null}
         <MutationError error={error} />
+        <MutationError error={restoreError} title={t("The restore couldn't finish")} />
         {!access ? (
           <div className="flex items-center gap-2 text-sm text-fg-muted" role="status">
             <Spinner size={14} label={t("Loading")} /> {t("Loading…")}

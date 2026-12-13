@@ -1175,6 +1175,7 @@ func ImportPending(ctx context.Context, db *sql.DB, dataDir string) (bool, error
 	}
 	var input io.Reader = f
 	if info, err := f.Stat(); err == nil && info.Size() > 0 && int64(int(info.Size())) == info.Size() {
+		store.WorkProgress(ctx, "restore_read", 0, int(info.Size()))
 		input = &progressReader{Reader: f, total: info.Size(), report: func(done, total int64) {
 			store.WorkProgress(ctx, "restore_read", int(done), int(total))
 		}}

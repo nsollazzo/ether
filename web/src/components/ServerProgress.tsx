@@ -92,10 +92,17 @@ export function RestoreProgress({
               ? workTitle(status.task)
               : t("Rebuilding indexes")
             : status &&
-                (phase === "migrating" || phase === "backing_up" || phase === "checking_integrity")
+                (phase === "migrating" ||
+                  phase === "backing_up" ||
+                  phase === "checking_integrity" ||
+                  phase === "waiting_database")
               ? phaseText(status).title
               : t("Starting Ether");
-  const work = starting ? status : status?.backupCheck;
+  const work = !starting
+    ? status?.backupCheck
+    : phase === "importing" || phase === "rebuilding" || phase === "migrating"
+      ? status
+      : null;
   const migrations = starting && phase === "migrating" && !work?.total;
   const total = migrations ? (status?.steps ?? 0) : (work?.total ?? 0);
   const completed = migrations ? Math.max(0, (status?.step ?? 1) - 1) : (work?.completed ?? 0);
@@ -181,6 +188,7 @@ export function ServerProgress({
           (step, i, all) => {
             const st = stepState(step, state);
             const last = i === all.length - 1;
+            const restoreBar = step === "restoring" || (kind === "restore" && step === "starting");
             return (
               <li
                 key={step}
@@ -222,19 +230,19 @@ export function ServerProgress({
                             : t("(not started)")}
                     </span>
                   </p>
-                  {st === "current" &&
-                  !(kind === "restore" && (step === "restoring" || step === "starting")) ? (
+                  {st === "current" && !restoreBar ? (
                     <p className="mt-0.5 text-sm text-fg-muted" role="status" aria-live="polite">
                       {step === "starting" && status && kind !== "startup"
                         ? phaseText(status, now).title
                         : liveDetail(step, status, now)}
                     </p>
                   ) : null}
-                  {st === "current" &&
-                  kind === "restore" &&
-                  (step === "restoring" || step === "starting") ? (
+                  {st === "current" && restoreBar ? (
                     <div className="mt-2.5">
                       <RestoreProgress status={status} starting />
+                      {status?.phase === "waiting_database" ? (
+                        <WaitingForDatabase status={status} />
+                      ) : null}
                     </div>
                   ) : null}
                   {st === "current" &&
