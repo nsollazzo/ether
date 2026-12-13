@@ -500,7 +500,8 @@ var catalog = map[string]spec{
 			}
 			return cacheFolderSummary.with("name", r.Subject.Name, "reason", r.Facts["reason"])
 		},
-		fixes: []fixSpec{link(def("cache.folder_unavailable.fix.settings", "Open Cache settings"), "/cache")},
+		alreadyDone: []template{def("cache.folder_unavailable.done.fallback", "Kept Ether running with a local fallback.")},
+		fixes:       []fixSpec{link(def("cache.folder_unavailable.fix.settings", "Open Cache settings"), "/cache")},
 	},
 	TypeDBSharedFolder: {severity: Warning,
 		headline: fixed(def("system.database_shared_folder.headline", "Ether's database is on a shared folder")),
