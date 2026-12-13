@@ -165,7 +165,7 @@ func (s *sharedCache) initialize(ctx context.Context) error {
 					return e
 				}
 				if len(entries) != 0 {
-					return errors.New("choose an empty dedicated directory for the new shared pool")
+					return errors.New("Choose an empty folder for the shared cache.")
 				}
 			}
 			if e := writePoolFile(ctx, s.files, filepath.Join(s.root, ".ether-shared-cache"), []byte(token), nil); e != nil {
@@ -493,8 +493,6 @@ func (s *sharedCache) unlink(file string) error {
 	if err := s.files.Remove(ctx, s.path(file)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	ctx, cancel := s.context()
-	defer cancel()
 	_, err := s.db.ExecContext(ctx, `DELETE FROM segcache_files WHERE file=?`, file)
 	return err
 }
@@ -1236,7 +1234,7 @@ func validateSharedFiles(dir string, files fileStore, db *sql.DB) error {
 			return poolPathError(files, dir, e)
 		}
 		if len(entries) > 0 {
-			return errors.New("choose an empty dedicated directory for the new shared pool")
+			return errors.New("Choose an empty folder for the shared cache.")
 		}
 		return writePoolProbe(ctx, files, dir)
 	}

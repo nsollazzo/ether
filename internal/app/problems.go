@@ -111,6 +111,9 @@ func (a *App) reportCacheStartupIssue(ctx context.Context, svc *problems.Service
 				"passThrough": strconv.FormatBool(!a.cache.HasDiskBackend()),
 			},
 		})
+		if a.cache.NASDiskUsage() != nil && a.cache.RecoverNAS(ctx) == nil {
+			svc.Recover(ctx, problems.TypeCacheFolder, id, "Ether opened the configured cache folder")
+		}
 	} else {
 		svc.Recover(ctx, problems.TypeCacheFolder, id, "Ether opened the configured cache folder")
 	}

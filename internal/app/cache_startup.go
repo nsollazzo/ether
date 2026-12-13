@@ -31,6 +31,7 @@ func (a *App) openStartupCache(ctx context.Context, cfg config.Config) (vault.St
 	fallback := configured
 	fallback.Dir = config.Defaults(a.opts.DataDir).Cache.Dir
 	fallback.Storage = "local"
+	fallback.NASShare, fallback.Username, fallback.Password = "", "", ""
 	if persistent && filepath.Clean(fallback.Dir) != filepath.Clean(configured.Dir) {
 		local, err = a.tryCacheBackend(ctx, fallback, false, false)
 		if err == nil {
@@ -55,10 +56,20 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	case passThrough:
 		cache = segcache.OpenPassThrough(dir, a.log)
 	case policy.Storage == "shared":
-		if !sharedPolicy {
+		if !sharedPolicy && policy.NASShare == "" {
 			return nil, errors.New("Save the Shared NAS settings before starting Ether with this folder.")
 		}
-		cache, err = segcache.OpenShared(dir, policy.BudgetBytes, a.db, a.cacheNodeID(), a.log)
+		if policy.NASShare == "" {
+			cache, err = segcache.OpenShared(dir, policy.BudgetBytes, a.db, a.cacheNodeID(), a.log)
+		} else {
+			var offline error
+			dir = filepath.Join(a.opts.DataDir, "cache-nas-local")
+			cache, offline, err = segcache.OpenNAS(dir, cacheNAS(policy), policy.BudgetBytes, a.db, a.cacheNodeID(), a.log)
+			if offline != nil {
+				a.cacheStartupIssue = &cacheStartupIssue{dir: policy.NASShare, reason: offline}
+				a.log.Warn("Could not open the shared NAS cache", "err", offline)
+			}
+		}
 	default:
 		if err = segcache.ValidateLocalMount(dir); err == nil {
 			cache, err = segcache.Open(dir, policy.BudgetBytes, a.log)
@@ -69,7 +80,7 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	}
 
 	a.cache = cache
-	shared := policy.Storage == "shared"
+	shared := policy.Storage == "shared" && policy.NASShare == ""
 	local, err := vault.Open(ctx, vault.Options{
 		Dir: filepath.Join(dir, "vault"), DB: a.db, Sealer: a.cfg,
 		NodeID: a.cacheNodeID(), Shared: shared, CapBytes: policy.LibraryBudgetBytes,
@@ -82,6 +93,9 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	}
 	disk := a.opts.diskUsage
 	if disk == nil {
+		disk = cache.NASDiskUsage()
+	}
+	if disk == nil {
 		disk = func() (int64, int64, error) { return admin.DiskUsage(dir) }
 	}
 	closeStart := len(a.closers)
@@ -93,6 +107,11 @@ func (a *App) tryCacheBackend(ctx context.Context, policy config.Cache, sharedPo
 	}
 	cache.SetDiskUsage(disk)
 	cache.SetEventBus(a.eventBus)
+	if passThrough {
+		policy.NASShare, policy.Username, policy.Password = "", "", ""
+		policy.Storage = "local"
+	}
+	a.cacheConfig.Store(&policy)
 	a.vault = a.clusterVault(ctx, local, shared)
 	a.configureCache(policy)
 	return local, nil
@@ -105,4 +124,8 @@ func (a *App) localCacheRoot() string {
 		return a.cache.Directory()
 	}
 	return filepath.Join(a.opts.DataDir, "cache")
+}
+
+func cacheNAS(policy config.Cache) segcache.NAS {
+	return segcache.NAS{Share: policy.NASShare, Username: policy.Username, Password: policy.Password}
 }

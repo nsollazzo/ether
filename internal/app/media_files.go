@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/admin"
 	"github.com/braedonsaunders/ether/internal/blobcache"
 	"github.com/braedonsaunders/ether/internal/segcache"
 )
@@ -24,13 +25,18 @@ func (a *App) openMediaFiles(disk segcache.DiskUsageFunc) error {
 			}
 		}
 	}
+	shared, checkVolume := a.cache.Shared(), a.cache.CheckVolume
+	if a.cache.NASDiskUsage() != nil {
+		shared, checkVolume = false, nil
+		disk = func() (int64, int64, error) { return admin.DiskUsage(dir) }
+	}
 	files, err := blobcache.Open(dir, blobcache.Options{
 		Disabled:     !persistent,
 		SweepPeriod:  -1,
 		DiskUsage:    disk,
 		Unified:      true,
-		Shared:       a.cache.Shared(),
-		CheckVolume:  a.cache.CheckVolume,
+		Shared:       shared,
+		CheckVolume:  checkVolume,
 		PoolCapacity: a.cache.MediaFileCapacity,
 		MakeFileRoom: a.cache.MakeFileRoom,
 	})
