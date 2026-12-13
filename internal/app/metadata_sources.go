@@ -16,16 +16,9 @@ func supportsMetadataType(source core.MetadataSource, media core.MediaType) bool
 	}
 	types := core.MetadataSourceMediaTypes(source)
 	if media == "" {
-		kinds := libraries.CatalogueKindKeys()
-		if len(kinds) == 0 {
-			return false
-		}
-		for _, kind := range kinds {
-			if !slices.Contains(types, kind) {
-				return false
-			}
-		}
-		return true
+		// Mixed libraries take titles of every kind a metadata source can
+		// describe; home videos carry their own metadata.
+		return slices.Contains(types, core.TypeMovie) && slices.Contains(types, core.TypeShow)
 	}
 	return libraries.SupportsCatalogueKind(media) && slices.Contains(types, media)
 }
