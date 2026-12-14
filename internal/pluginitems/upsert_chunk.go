@@ -535,6 +535,7 @@ func (s *Service) applyUpsertChunk(ctx context.Context, tx *sql.Tx, kind KindRec
 
 	var nextSeq int64
 	var restored map[core.ItemRef]rebuildKey
+	var batchNumericFacets bool
 	if plan.result.added > 0 {
 		var err error
 		restored, err = takeRebuildItemKeys(ctx, tx, chunk, existing)
@@ -546,6 +547,19 @@ func (s *Service) applyUpsertChunk(ctx context.Context, tx *sql.Tx, kind KindRec
 			if err != nil {
 				return 0, err
 			}
+		}
+		if !isPG && plan.result.added > 1 {
+			refs := make([]core.ItemRef, 0, plan.result.added)
+			for i, item := range chunk {
+				ref := item.validated.Item.Ref
+				if _, found := existing[ref]; changed[i] && !found {
+					refs = append(refs, ref)
+				}
+			}
+			if err := StageNumericFacetInserts(ctx, tx, refs); err != nil {
+				return 0, err
+			}
+			batchNumericFacets = true
 		}
 	}
 
@@ -775,6 +789,11 @@ INSERT INTO plugin_items(
 		}
 	}
 
+	if batchNumericFacets {
+		if err := FlushNumericFacetInserts(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
 	if err := presence.finish(ctx, tx, presenceAfter); err != nil {
 		return 0, err
 	}

@@ -90,10 +90,18 @@ const numericFacetMemberInsert = `INSERT INTO plugin_facet_number_member
 
 const numericFacetMemberShifts = "(shift=0 OR kind IN ('year','rating'))"
 
+const numericFacetItemInsert = numericFacetMemberInsert + " WHERE " + numericFacetMemberShifts + " AND item_ref=NEW.item_ref"
+const numericFacetFieldKinds = "('int','float','date','date-decade','duration')"
+const numericFacetFieldInsert = numericFacetItemInsert + " AND field=NEW.field AND kind IN " + numericFacetFieldKinds + ";"
+
 const numericFacetCountInsert = `INSERT INTO plugin_facet_number_count
 	(library_id, level, kind, field, shift, bucket, cnt, search_label)`
 
 func facetSourceView(pg bool) string {
+	return "CREATE VIEW plugin_facet_number_source AS\n" + facetNumberSource(pg, "", "") + ";\n"
+}
+
+func facetNumberSource(pg bool, itemFilter, fieldFilter string) string {
 	floatKey := func(expr string) string { return "ether_facet_float_key(" + expr + ")" }
 	dateYear := func(expr string) string {
 		if pg {
@@ -115,7 +123,7 @@ func facetSourceView(pg bool) string {
 			label = "CAST(rating AS TEXT)"
 		}
 		return "SELECT library_id, " + level + " AS level, '" + kind + "' AS kind, '' AS field, " + value +
-			" AS bucket, item_ref, released, added_at, year, " + label + " AS search_label FROM plugin_items WHERE " + predicate
+			" AS bucket, item_ref, released, added_at, year, " + label + " AS search_label FROM plugin_items WHERE " + predicate + itemFilter
 	}
 	field := func(kind, value, predicate string) string {
 		label := "''"
@@ -127,9 +135,9 @@ func facetSourceView(pg bool) string {
 		}
 		return "SELECT i.library_id, i.level, '" + kind + "', f.field, " + value +
 			", f.item_ref, i.released, i.added_at, i.year, " + label + " FROM plugin_item_fields f" +
-			" JOIN plugin_items i ON i.item_ref=f.item_ref WHERE f.v_text='' AND (" + predicate + ")"
+			" JOIN plugin_items i ON i.item_ref=f.item_ref WHERE f.v_text='' AND (" + predicate + ")" + fieldFilter
 	}
-	return "CREATE VIEW plugin_facet_number_source AS\n" + strings.Join([]string{
+	return strings.Join([]string{
 		item("year", "year", "year > 0"),
 		item("all-year", "year", "year > 0"),
 		item("all-rating", floatKey("rating"), "rating > 0"),
@@ -143,7 +151,7 @@ func facetSourceView(pg bool) string {
 		field("date", dateYear("f.v_int"), validDate("f.v_int")),
 		field("date-decade", "("+dateYear("f.v_int")+" / 10) * 10", validDate("f.v_int")),
 		field("duration", "CASE WHEN f.v_int < 600 THEN 0 WHEN f.v_int < 1800 THEN 1 WHEN f.v_int < 3600 THEN 2 WHEN f.v_int < 7200 THEN 3 ELSE 4 END", "f.v_int >= 0 AND f.v_real = 0"),
-	}, "\nUNION ALL\n") + ";\n"
+	}, "\nUNION ALL\n")
 }
 
 const numericFacetRangeKinds = "('int','float')"
@@ -300,7 +308,7 @@ $$;
 	const item = "plugin_items"
 	const fields = "plugin_item_fields"
 	remove := "DELETE FROM plugin_facet_number_member WHERE item_ref=OLD.item_ref"
-	insert := numericFacetMemberInsert + " WHERE " + numericFacetMemberShifts + " AND item_ref=NEW.item_ref"
+	insert := numericFacetItemInsert
 	add("plugin_facet_number_item_insert", item, "INSERT", "", insert+";")
 	add("plugin_facet_number_item_delete", item, "DELETE", "", remove+";")
 
@@ -312,8 +320,8 @@ $$;
 	add("plugin_facet_number_item_update", item, "UPDATE OF "+strings.Join(cols, ","),
 		when(strings.Join(compare, " OR ")), remove+";"+insert+";")
 
-	remove += " AND field=OLD.field AND kind IN ('int','float','date','date-decade','duration');"
-	insert += " AND field=NEW.field AND kind IN ('int','float','date','date-decade','duration');"
+	remove += " AND field=OLD.field AND kind IN " + numericFacetFieldKinds + ";"
+	insert = numericFacetFieldInsert
 	// Replace one item's field at a time. This also handles indexed-field
 	// rebuilds, which may rewrite fields without updating the item envelope.
 	add("plugin_facet_number_field_insert", fields, "INSERT", when("NEW.v_text=''"), strings.ReplaceAll(remove, "OLD.", "NEW.")+insert)
