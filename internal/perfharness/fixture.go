@@ -138,7 +138,7 @@ func generate(ctx context.Context, db *sql.DB, s Scale, now time.Time, live bool
 		return fmt.Errorf("viewers: %w", err)
 	}
 	if s.PluginItems > 0 {
-		if err := seedPluginLibrary(ctx, db, s.PluginItems); err != nil {
+		if err := seedPluginLibrary(ctx, db, s.PluginItems, live); err != nil {
 			return fmt.Errorf("plugin library: %w", err)
 		}
 	}
@@ -294,15 +294,16 @@ type generator struct {
 	rng *rand.Rand
 	now time.Time
 
-	tx      *sql.Tx
-	pending int
-	flushes int
-	batches map[string]*pendingInsert
-	order   []*pendingInsert // batches in first-use order: titles first
-	movies  []core.RatingKey
-	shows   []core.RatingKey
-	eps     []core.RatingKey
-	showEps []int // where each opened series' episodes start in eps
+	tx           *sql.Tx
+	beforeCommit func(context.Context, *sql.Tx) error
+	pending      int
+	flushes      int
+	batches      map[string]*pendingInsert
+	order        []*pendingInsert // batches in first-use order: titles first
+	movies       []core.RatingKey
+	shows        []core.RatingKey
+	eps          []core.RatingKey
+	showEps      []int // where each opened series' episodes start in eps
 
 	people      personDeck
 	used        map[int32]bool // people already credited on the current title
@@ -392,6 +393,13 @@ func (g *generator) flush() error {
 	}
 	if g.tx == nil {
 		return nil
+	}
+	if g.beforeCommit != nil {
+		if err := g.beforeCommit(g.ctx, g.tx); err != nil {
+			g.tx.Rollback()
+			g.tx = nil
+			return err
+		}
 	}
 	err := g.tx.Commit()
 	g.tx = nil

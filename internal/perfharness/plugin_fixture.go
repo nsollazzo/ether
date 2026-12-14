@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/plugins"
 )
 
@@ -49,7 +50,7 @@ func pluginFixtureDecl() plugins.MediaKindMeta {
 // its maintained tally. It mirrors the rows pluginitems.UpsertKind and the
 // pull sync would write. Use the same bounded batches as catalogue fixtures
 // so a million items never have to commit one multi-gigabyte WAL transaction.
-func seedPluginLibrary(ctx context.Context, db *sql.DB, n int) error {
+func seedPluginLibrary(ctx context.Context, db *sql.DB, n int, live bool) error {
 	if n <= 0 {
 		return nil
 	}
@@ -99,25 +100,53 @@ VALUES(?, ?, ?, ?, ?, 1)`,
 			_ = g.tx.Rollback()
 		}
 	}()
+	reindex := func() error { return nil }
+	if !live {
+		// The batch uses the member primary key. Build the secondary browse
+		// indexes once after the load, like the catalogue indexes.
+		reindex, err = setAsideIndexes(ctx, db, "plugin_facet_number_member")
+		if err != nil {
+			return err
+		}
+		g.beforeCommit = pluginitems.FlushNumericFacetInserts
+	}
 	const columns = `item_ref, seq, plugin_id, kind_key, library_id, external_id,
 		level, title, sort_title, year, rating, playable, added_at, updated_at, seen_at`
 
 	titles := []string{"Field Clip", "Harbour Clip", "Signal Clip", "Winter Clip", "Glass Clip", "Echo Clip", "Stone Clip", "Iron Clip", "Paper Clip", "Ocean Clip"}
-	for i := 0; i < n; i++ {
-		seq := int64(i + 1)
-		extID := fmt.Sprintf("clip-%07d", i)
-		ref := string(core.NewItemRef(pluginFixturePluginID, pluginFixtureKindKey, extID))
-		title := fmt.Sprintf("%s %07d", titles[i%len(titles)], i)
-		sortTitle := fmt.Sprintf("%s %07d", titles[i%len(titles)], i)
-		year := 1970 + (i % 55)
-		rating := float64((i % 100)) / 10
-		if err := g.insert("plugin_items", columns, ref, seq, pluginFixturePluginID, pluginFixtureKindKey, pluginFixtureLibraryID, extID,
-			"clip", title, sortTitle, year, rating, 1, now, now, now); err != nil {
-			return fmt.Errorf("seed plugin item %d: %w", i, err)
+	refs := make([]core.ItemRef, min(n, fixtureBatch))
+	ids := make([]string, len(refs))
+	for start := 0; start < n; start += fixtureBatch {
+		size := min(len(refs), n-start)
+		for j := range size {
+			ids[j] = fmt.Sprintf("clip-%07d", start+j)
+			refs[j] = core.NewItemRef(pluginFixturePluginID, pluginFixtureKindKey, ids[j])
+		}
+		if !live {
+			g.tx, err = db.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			if err := pluginitems.StageNumericFacetInserts(ctx, g.tx, refs[:size]); err != nil {
+				return err
+			}
+		}
+		for j := range size {
+			i := start + j
+			title := fmt.Sprintf("%s %07d", titles[i%len(titles)], i)
+			year := 1970 + (i % 55)
+			rating := float64((i % 100)) / 10
+			if err := g.insert("plugin_items", columns, string(refs[j]), int64(i+1), pluginFixturePluginID, pluginFixtureKindKey, pluginFixtureLibraryID, ids[j],
+				"clip", title, title, year, rating, 1, now, now, now); err != nil {
+				return fmt.Errorf("seed plugin item %d: %w", i, err)
+			}
 		}
 	}
 	if err := g.flush(); err != nil {
 		return err
+	}
+	if err := reindex(); err != nil {
+		return fmt.Errorf("plugin numeric facet indexes: %w", err)
 	}
 	tx, err = db.BeginTx(ctx, nil)
 	if err != nil {
