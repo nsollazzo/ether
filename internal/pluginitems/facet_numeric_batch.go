@@ -60,27 +60,28 @@ INSERT INTO `+numericFacetBatchTable+` SELECT w.item_ref FROM incoming w
 	return err
 }
 
-var insertNumericFacetBatchMembers = `INSERT INTO plugin_facet_number_member
- (library_id,level,kind,field,shift,bucket,item_ref,released,added_at,year,search_label)
- SELECT DISTINCT library_id,level,kind,field,shift,bucket >> shift,item_ref,released,added_at,year,search_label
- FROM (` + facetNumberSource(false, " AND item_ref IN ("+numericFacetBatchRefs+")", " AND f.item_ref IN ("+numericFacetBatchRefs+")") + `) source
- CROSS JOIN plugin_facet_number_shift WHERE ` + numericFacetMemberShifts
+var numericFacetBatchSource = facetNumberSource(false,
+	" AND item_ref IN ("+numericFacetBatchRefs+")",
+	" AND f.item_ref IN ("+numericFacetBatchRefs+")", true)
 
 // FlushNumericFacetInserts indexes staged items and applies one count delta
 // per bucket. The normal count triggers still maintain numeric search and
 // paging ranks. The writer lock keeps the staging rows private until cleared.
 func FlushNumericFacetInserts(ctx context.Context, tx *sql.Tx) error {
 	for _, stmt := range []string{
-		insertNumericFacetBatchMembers,
+		`INSERT INTO plugin_facet_number_member
+ (library_id,level,kind,field,shift,bucket,item_ref,released,added_at,year,search_label)
+ SELECT library_id,level,kind,field,shift,bucket >> shift,item_ref,released,added_at,year,search_label
+ FROM (` + numericFacetBatchSource + `) source CROSS JOIN plugin_facet_number_shift WHERE ` + numericFacetMemberShifts,
+		// Group exact values before expanding the radix. Reading the members
+		// back here would group the same facts once per shift.
 		`WITH counts AS (
- SELECT library_id,level,kind,field,shift,bucket,COUNT(*) AS n,MIN(search_label) AS label
- FROM plugin_facet_number_member WHERE item_ref IN (` + numericFacetBatchRefs + `)
- GROUP BY library_id,level,kind,field,shift,bucket
+ SELECT library_id,level,kind,field,bucket,COUNT(*) AS n,MIN(search_label) AS label
+ FROM (` + numericFacetBatchSource + `) source GROUP BY library_id,level,kind,field,bucket
 ), contributions AS (
- SELECT library_id,level,kind,field,s.shift,
-        bucket >> CASE WHEN kind IN ` + numericFacetRangeKinds + ` THEN s.shift ELSE 0 END AS bucket,n,label
- FROM counts c CROSS JOIN plugin_facet_number_shift s
- WHERE s.shift=c.shift OR kind IN ` + numericFacetRangeKinds + `
+ SELECT library_id,level,kind,field,s.shift,bucket >> s.shift AS bucket,n,label
+ FROM counts CROSS JOIN plugin_facet_number_shift s
+ WHERE s.shift=0 OR kind IN ('year','rating','int','float')
 ) ` + numericFacetCountInsert + `
  SELECT library_id,level,kind,field,shift,bucket,SUM(n),CASE WHEN shift=0 THEN MIN(label) ELSE '' END
  FROM contributions WHERE true GROUP BY library_id,level,kind,field,shift,bucket

@@ -59,6 +59,57 @@ func singleLevelTallyDecl() plugins.MediaKindMeta {
 	}
 }
 
+func TestNumericFacetBatchCountsEachItemOnce(t *testing.T) {
+	_, db := openTestService(t, Options{})
+	if store.DialectOf(db) != store.SQLite {
+		t.Skip("SQLite bulk insert")
+	}
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const insertItem = `INSERT INTO plugin_items(item_ref,seq,plugin_id,kind_key,library_id,external_id,level,title,sort_title,year,rating,added_at,updated_at,seen_at)
+VALUES(?, ?, 'test', 'clip', 99, ?, 'clip', 'Clip', 'clip', 2024, 8.5, 1, 1, 1)`
+	exec(insertItem, "old", 1, "old")
+	if err := StageNumericFacetInserts(ctx, tx, []core.ItemRef{"old", "a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	exec(insertItem, "a", 2, "a")
+	exec(insertItem, "b", 3, "b")
+	// Two dates for one item land in the same year and decade buckets.
+	exec(`INSERT INTO plugin_item_fields(item_ref,field,v_int) VALUES
+ ('a','airdate',1704067200),('a','airdate',1704153600),('b','airdate',1704067200)`)
+	if err := FlushNumericFacetInserts(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	count := func(kind, field string, shift int, bucket int64, want int) {
+		t.Helper()
+		var got int
+		err := tx.QueryRowContext(ctx, `SELECT cnt FROM plugin_facet_number_count
+ WHERE library_id=99 AND level='clip' AND kind=? AND field=? AND shift=? AND bucket=?`, kind, field, shift, bucket).Scan(&got)
+		if err != nil || got != want {
+			t.Fatalf("%s/%s shift %d bucket %d count = %d, want %d: %v", kind, field, shift, bucket, got, want, err)
+		}
+	}
+	count("year", "", 0, 2024, 3)
+	count("rating", "", 8, facetFloatKey(8.5)>>8, 3)
+	count("date", "airdate", 0, 2024, 2)
+	count("date-decade", "airdate", 0, 2020, 2)
+	count("int", "airdate", 0, 1704067200, 2)
+	exec(`UPDATE plugin_items SET rating=9 WHERE item_ref='a'`)
+	count("rating", "", 8, facetFloatKey(8.5)>>8, 2)
+	count("rating", "", 0, facetFloatKey(9), 1)
+	count("date", "airdate", 0, 2024, 2)
+}
+
 func assertTalliesExact(t *testing.T, db *sql.DB, libID core.LibraryID, step string) {
 	t.Helper()
 	ctx := context.Background()

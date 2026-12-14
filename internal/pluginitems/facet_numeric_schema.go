@@ -98,10 +98,10 @@ const numericFacetCountInsert = `INSERT INTO plugin_facet_number_count
 	(library_id, level, kind, field, shift, bucket, cnt, search_label)`
 
 func facetSourceView(pg bool) string {
-	return "CREATE VIEW plugin_facet_number_source AS\n" + facetNumberSource(pg, "", "") + ";\n"
+	return "CREATE VIEW plugin_facet_number_source AS\n" + facetNumberSource(pg, "", "", false) + ";\n"
 }
 
-func facetNumberSource(pg bool, itemFilter, fieldFilter string) string {
+func facetNumberSource(pg bool, itemFilter, fieldFilter string, distinctFields bool) string {
 	floatKey := func(expr string) string { return "ether_facet_float_key(" + expr + ")" }
 	dateYear := func(expr string) string {
 		if pg {
@@ -125,6 +125,12 @@ func facetNumberSource(pg bool, itemFilter, fieldFilter string) string {
 		return "SELECT library_id, " + level + " AS level, '" + kind + "' AS kind, '' AS field, " + value +
 			" AS bucket, item_ref, released, added_at, year, " + label + " AS search_label FROM plugin_items WHERE " + predicate + itemFilter
 	}
+	fieldSelect := "SELECT "
+	if distinctFields {
+		// Several values of one field can land in the same bucket, such as
+		// two dates in one year. Count that item just once.
+		fieldSelect = "SELECT DISTINCT "
+	}
 	field := func(kind, value, predicate string) string {
 		label := "''"
 		switch kind {
@@ -133,7 +139,7 @@ func facetNumberSource(pg bool, itemFilter, fieldFilter string) string {
 		case "float":
 			label = "ether_facet_float_label(f.v_real)"
 		}
-		return "SELECT i.library_id, i.level, '" + kind + "', f.field, " + value +
+		return fieldSelect + "i.library_id, i.level, '" + kind + "', f.field, " + value +
 			", f.item_ref, i.released, i.added_at, i.year, " + label + " FROM plugin_item_fields f" +
 			" JOIN plugin_items i ON i.item_ref=f.item_ref WHERE f.v_text='' AND (" + predicate + ")" + fieldFilter
 	}
