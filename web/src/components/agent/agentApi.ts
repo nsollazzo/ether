@@ -118,6 +118,7 @@ const viewerApprovalText = new Set<string>([
   msg("Create viewer"),
   msg("Pause access"),
   msg("Resume access"),
+  msg("Let them sign in again"),
   msg("Sign out everywhere"),
   msg("Name"),
   msg("Sign-in method"),

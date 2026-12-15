@@ -56,7 +56,7 @@ func (a *App) viewerManagementTools() []tools.Tool {
 			Execute: a.proposeViewerCreation,
 		},
 		a.viewerAccessTool("viewer_deactivate", "Pause access", "Pause this viewer's access and sign them out everywhere.", "Sign out everywhere", "pause", true),
-		a.viewerAccessTool("viewer_reactivate", "Resume access", "Let this viewer sign in again if they still have access to the server.", "Resume access", "resume", false),
+		a.viewerAccessTool("viewer_reactivate", "Resume access", "Let this viewer sign in again if they still have access to the server.", "Let them sign in again", "resume", false),
 	}
 }
 
