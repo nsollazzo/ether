@@ -121,7 +121,7 @@ export function PairingRequests({
               {deviceName || client || t("Unknown device")}
             </div>
             <div>
-              {t("Code")}
+              {t("Code on the device")}
               {": "}
               <span className="font-mono text-fg">{code}</span>
             </div>
@@ -150,16 +150,20 @@ export function PairingRequests({
   );
 }
 
-export function ConnectionQR({ src }: { src: string }) {
+export function ConnectionQR({ src, compact = false }: { src: string; compact?: boolean }) {
   const [visible, setVisible] = useState(false);
+  const size = compact ? 112 : 192;
   return (
-    <div hidden={!visible} className="rounded-xl border border-border bg-white p-4">
+    <div
+      hidden={!visible}
+      className={`rounded-xl border border-border bg-white ${compact ? "p-2" : "p-4"}`}
+    >
       <img
         src={src}
         alt={t("QR code for the server address")}
-        width={192}
-        height={192}
-        className="mx-auto block max-w-full"
+        width={size}
+        height={size}
+        className="mx-auto block h-auto max-w-full"
         onLoad={(event) => setVisible(event.currentTarget.naturalWidth > 1)}
         onError={() => setVisible(false)}
       />
@@ -221,7 +225,7 @@ export function PairingCodeField({
               </div>
             )}
           </div>
-          {showAddress && pairingCode.qr && <ConnectionQR src={pairingCode.qr} />}
+          {showAddress && pairingCode.qr && <ConnectionQR src={pairingCode.qr} compact />}
         </div>
       ) : (
         <Button

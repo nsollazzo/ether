@@ -537,7 +537,7 @@ function SetupAdapterPairing({
   const token = getToken();
   const surface = `plugin:${plugin}:${adapter}`;
   return (
-    <div className="min-w-0 space-y-3 rounded-xl border border-border p-3">
+    <div className="min-w-0 space-y-3">
       <Select
         className="w-full"
         sheetTitle={t("Choose a viewer")}
@@ -622,6 +622,9 @@ function SetupAdapterPairingSession({
             refreshApps={refreshApps}
           />
           <PairingCodeField base={base} surface={surface} token={token} showAddress />
+          <p role="status" className="text-sm text-fg-muted">
+            {t("Waiting for a device to connect")}
+          </p>
         </>
       )}
       {!loaded && !error && <LoadingRows />}
