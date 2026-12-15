@@ -269,7 +269,9 @@ export function ToolbarPicker<T extends string>({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{o.label}</span>
                   {o.hint ? (
-                    <span className="block truncate text-xs text-fg-muted">{o.hint}</span>
+                    <span className="block [overflow-wrap:anywhere] text-xs text-fg-muted">
+                      {o.hint}
+                    </span>
                   ) : null}
                 </span>
                 {o.meta}
