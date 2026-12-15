@@ -431,6 +431,9 @@ type ViewerEvent struct {
 	StreamLimit      int
 	MaxContentRating string
 	AllowedLibraries []core.LibraryID
+	PreferredQuality string
+	MaxHeight        int
+	MaxBitrateKbps   int
 	GrantKind        string
 }
 

@@ -84,7 +84,7 @@ func (l *Local) insertLocalViewer(ctx context.Context, username, display, hash s
 	if err = tx.Commit(); err != nil {
 		return 0, err
 	}
-	l.emitViewerCreated(id, display, "local", "local")
+	l.emitViewerCreated(id, display, "local", "local", settings)
 	return id, nil
 }
 
@@ -127,6 +127,11 @@ type ViewerSettings struct {
 // Valid uses the same rule validation as the viewer's playback settings.
 func (s ViewerSettings) Valid() bool {
 	return s.StreamLimit >= 0 && (s.StreamPreferences == nil || s.StreamPreferences.Validate() == nil)
+}
+
+// HasOverrides reports whether creation sets any per-viewer access or playback policy.
+func (s ViewerSettings) HasOverrides() bool {
+	return s.StreamLimit != 0 || len(s.AllowedLibraries) > 0 || s.StreamPreferences != nil
 }
 
 func (s ViewerSettings) write(ctx context.Context, tx *sql.Tx, id int64) error {

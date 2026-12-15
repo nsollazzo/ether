@@ -37,6 +37,7 @@ type InviteEvent struct {
 	Label     string
 	MaxUses   int
 	ExpiresAt time.Time
+	Settings  ViewerSettings // set only for viewer_created
 }
 
 func invitePublicID(hash string) string {
@@ -197,7 +198,7 @@ func (i *Invite) CreateViewerWithSettings(ctx context.Context, display, key stri
 		requestID := sha256.Sum256([]byte("ether invite request:" + seed))
 		requestHash = hex.EncodeToString(requestID[:])
 		material := "ether invite secret:" + seed + display
-		if settings.StreamLimit != 0 || len(settings.AllowedLibraries) > 0 || settings.StreamPreferences != nil {
+		if settings.HasOverrides() {
 			data, err := json.Marshal(settings)
 			if err != nil {
 				return 0, "", err
@@ -274,6 +275,7 @@ func (i *Invite) CreateViewerWithSettings(ctx context.Context, display, key stri
 		InviteID: pubID,
 		ViewerID: id,
 		Label:    display,
+		Settings: settings,
 	})
 	return id, secret, nil
 }
