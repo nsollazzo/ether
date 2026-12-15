@@ -168,6 +168,12 @@ function limitsSummary(u: EtherUser | undefined): string {
   return parts.length ? parts.join(" · ") : "—";
 }
 
+function ViewerFieldLabel({ children }: { children: ReactNode }) {
+  return (
+    <span className="people-field-label text-[11px] font-medium text-fg-subtle">{children}</span>
+  );
+}
+
 function People({ actions }: { actions: ReactNode }) {
   const navigate = useNavigate();
   const plexConnected = useAppOptional()?.boot.plexEnabled !== false;
@@ -280,6 +286,7 @@ function People({ actions }: { actions: ReactNode }) {
                 sortValue: (v) => parseTime(v.lastActive) ?? null,
                 cell: (v) => (
                   <span title={formatDateTime(v.lastActive)} className="text-fg-muted">
+                    <ViewerFieldLabel>{t("Last active")}</ViewerFieldLabel>
                     {relativeTime(v.lastActive)}
                   </span>
                 ),
@@ -289,7 +296,12 @@ function People({ actions }: { actions: ReactNode }) {
                 header: t("Plays · 30d"),
                 align: "right",
                 sortValue: (v) => v.plays30d,
-                cell: (v) => <span className="tabular-nums">{formatNumber(v.plays30d, 0)}</span>,
+                cell: (v) => (
+                  <span className="tabular-nums">
+                    <ViewerFieldLabel>{t("Plays · 30d")}</ViewerFieldLabel>
+                    {formatNumber(v.plays30d, 0)}
+                  </span>
+                ),
               },
               {
                 key: "hours",
@@ -297,7 +309,10 @@ function People({ actions }: { actions: ReactNode }) {
                 align: "right",
                 sortValue: (v) => v.hoursWatched30d,
                 cell: (v) => (
-                  <span className="tabular-nums">{formatNumber(v.hoursWatched30d, 1)}</span>
+                  <span className="tabular-nums">
+                    <ViewerFieldLabel>{t("Hours · 30d")}</ViewerFieldLabel>
+                    {formatNumber(v.hoursWatched30d, 1)}
+                  </span>
                 ),
               },
               {
@@ -305,6 +320,7 @@ function People({ actions }: { actions: ReactNode }) {
                 header: t("Viewing limits"),
                 cell: (v) => (
                   <span className="text-fg-muted">
+                    <ViewerFieldLabel>{t("Viewing limits")}</ViewerFieldLabel>
                     {users.data ? limitsSummary(byId.get(v.id)) : ""}
                   </span>
                 ),

@@ -18,6 +18,48 @@
   }
 }
 
+.people-field-label {
+  display: none;
+}
+
+@container (width < 40rem) {
+  .people-table .paged-table-results :is(table, thead, tbody) {
+    display: block;
+  }
+
+  .people-table .paged-table-results tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.75rem;
+    padding: 0.625rem 0.75rem;
+  }
+
+  .people-table .paged-table-results :is(th, td) {
+    height: auto;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .people-table .paged-table-results thead th:last-child {
+    display: none;
+  }
+
+  .people-table .paged-table-results td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .people-field-label {
+    display: block;
+  }
+
+  .people-table .paged-table-results > div > div:has(> table) + div {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}
+
 .provider-access {
   border: 0;
   padding: 1.25rem;
