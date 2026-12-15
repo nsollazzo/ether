@@ -266,9 +266,21 @@ function People({
             value={status}
             options={filters}
             onChange={setStatus}
-            trigger={<Filter size={14} aria-hidden />}
+            trigger={
+              <span className="relative">
+                <Filter size={14} aria-hidden />
+                {status !== "active" && (
+                  <span
+                    aria-hidden
+                    className="absolute -right-1 -top-1 size-2 rounded-full bg-primary"
+                  />
+                )}
+              </span>
+            }
             iconOnly
-            className="px-2"
+            className={
+              status === "active" ? "px-2" : "border-primary/40 bg-primary-subtle px-2 text-primary"
+            }
           />
         </div>
         <div className="people-buttons flex flex-wrap items-center gap-2">
@@ -284,7 +296,13 @@ function People({
               {action.icon} {action.label}
             </Button>
           ))}
-          <Button size="sm" onClick={onAdd} aria-label={t("Add viewer")} title={t("Add viewer")}>
+          <Button
+            size="sm"
+            className="people-add-button"
+            onClick={onAdd}
+            aria-label={t("Add viewer")}
+            title={t("Add viewer")}
+          >
             <Plus size={14} aria-hidden />{" "}
             <span className="people-add-label">{t("Add viewer")}</span>
           </Button>

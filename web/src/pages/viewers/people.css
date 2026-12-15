@@ -24,6 +24,10 @@
 }
 
 @media (width < 40rem) {
+  .people-table {
+    grid-template-columns: minmax(min(10rem, 50%), 1fr) auto;
+  }
+
   .people-actions {
     grid-column: 2;
     grid-row: 1;
@@ -37,8 +41,15 @@
   }
 
   .people-status-chips,
-  .people-plex-button {
+  .people-plex-button,
+  .people-add-label {
     display: none;
+  }
+
+  .people-add-button {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
   }
 
   .people-compact-control {
@@ -88,14 +99,6 @@
   .people-table .paged-table-results > div > div:has(> table) + div {
     flex-wrap: wrap;
     gap: 0.5rem;
-  }
-}
-
-@media (width < 40rem) {
-  @container (width < 21rem) {
-    .people-add-label {
-      display: none;
-    }
   }
 }
 
