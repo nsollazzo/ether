@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/agent"
 	"github.com/braedonsaunders/ether/internal/agent/tools"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -56,12 +57,12 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 
-	// 1. Verify all 80 built-in tools are registered in both the tool catalogue
+	// 1. Verify all 83 built-in tools are registered in both the tool catalogue
 	// and the descriptor registry (extend.KindTool). web_search and web_fetch
 	// are among them but stay invisible to MCP principals.
 	toolDescs := a.extendRT.registry.List(extend.KindTool)
-	if len(toolDescs) != 80 {
-		t.Fatalf("expected 80 extend.KindTool descriptors, got %d", len(toolDescs))
+	if len(toolDescs) != 83 {
+		t.Fatalf("expected 83 extend.KindTool descriptors, got %d", len(toolDescs))
 	}
 
 	owner := tools.Principal{IsOwner: true, Surface: "mcp", Scopes: []string{"full"}}
@@ -73,6 +74,9 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		{"arr_options", true},
 		{"arr_title_state", true},
 		{"arr_title_apply", false},
+		{"viewer_create", false},
+		{"viewer_deactivate", false},
+		{"viewer_reactivate", false},
 	} {
 		tool, found := a.extendRT.tools.Lookup(ctx, owner, tc.name)
 		if !found || tool.ReadOnly != tc.readOnly {
@@ -359,7 +363,7 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		return out.Result.StructuredContent
 	}
 
-	approveInConsole := func(approvalID string) {
+	approveInConsole := func(approvalID string) map[string]any {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/ether/api/agent/approvals/"+approvalID, strings.NewReader(`{"decision":"approved"}`))
 		req.Header.Set("Authorization", "Bearer "+ownerToken)
@@ -375,7 +379,129 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 			t.Fatalf("POST /ether/api/agent/approvals/%s status = %d: %s", approvalID, resp.StatusCode, string(b))
 		}
+		var decision map[string]any
+		if err := json.Unmarshal(b, &decision); err != nil || decision["status"] != "approved" {
+			t.Fatalf("approval %s did not apply", approvalID)
+		}
+		return decision
 	}
+
+	t.Run("viewer approval", func(t *testing.T) {
+		const password = "viewer-approval-test-password"
+		propose := func(tool string, args map[string]any) string {
+			t.Helper()
+			result := mcpCall(tool, args)
+			id, _ := result["approvalId"].(string)
+			if result["status"] != "pending_approval" || id == "" || result["inviteUrl"] != nil {
+				t.Fatal("viewer action did not return a secret-free pending approval")
+			}
+			return id
+		}
+
+		id := propose("viewer_create", map[string]any{
+			"name": "Riley Morgan", "method": "local", "username": "riley-mcp", "password": password,
+			"allowedLibraries": []int{2}, "streamLimit": 1,
+			"streamPreferences": map[string]any{"subtitleMode": "off", "subtitleStyle": "normal", "maxHeight": 720, "preferredQuality": "720p"},
+		})
+		if _, _, err := local.Authenticate(ctx, "riley-mcp", password); err == nil {
+			t.Fatal("viewer could sign in before approval")
+		}
+		store := agent.NewStore(a.db)
+		saved, exists, err := store.GetApproval(ctx, id)
+		if err != nil || !exists || saved.Input["password"] == nil || saved.Input["password"] == password {
+			t.Fatal("approval did not seal the pending password")
+		}
+		var parts string
+		if err := a.db.QueryRowContext(ctx, `SELECT parts FROM agent_messages WHERE id=?`, saved.MessageID).Scan(&parts); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(parts, password) || strings.Contains(parts, "ether-sealed") {
+			t.Fatal("viewer credential reached the approval transcript")
+		}
+		approveInConsole(id)
+		viewerID, _, err := local.Authenticate(ctx, "riley-mcp", password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		viewer, err := a.users.User(ctx, viewerID)
+		if err != nil || viewer.Title != "Riley Morgan" || viewer.StreamLimit != 1 || !reflect.DeepEqual(viewer.AllowedLibraries, []core.LibraryID{2}) {
+			t.Fatal("local name and access settings did not apply")
+		}
+		rules, err := a.trackprefs.GetRules(ctx, viewerID)
+		if err != nil || rules.PreferredQuality != "720p" {
+			t.Fatal("viewer playback settings did not apply")
+		}
+		approveInConsole(propose("viewer_deactivate", map[string]any{"viewerId": viewerID}))
+		if _, err := a.users.ActiveUser(ctx, viewerID); err == nil {
+			t.Fatal("viewer remained active after pausing")
+		}
+		approveInConsole(propose("viewer_reactivate", map[string]any{"viewerId": viewerID}))
+		if _, err := a.users.ActiveUser(ctx, viewerID); err != nil {
+			t.Fatal("viewer remained paused after resuming")
+		}
+
+		invite := propose("viewer_create", map[string]any{"name": "Invited Viewer", "method": "invite"})
+		decision := approveInConsole(invite)
+		link, _ := decision["inviteUrl"].(string)
+		if !strings.Contains(link, "/ether/me#invite=") {
+			t.Fatal("console approval did not return the invite link")
+		}
+		status := mcpCall("approval_status", map[string]any{"approvalId": invite})
+		raw, _ := json.Marshal(status)
+		if strings.Contains(string(raw), "#invite=") {
+			t.Fatal("MCP approval status revealed the invite link")
+		}
+	})
+
+	t.Run("viewer routes require full owner API access", func(t *testing.T) {
+		issue := func(scope string) string {
+			t.Helper()
+			token, _, err := grants.IssueOwnerAPI(ctx, ownerID, scope, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return token
+		}
+		full := issue(identity.ScopeFull)
+		read := issue(identity.ScopeRead)
+		post := func(path, body, token string, want int) map[string]any {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodPost, srv.URL+"/ether/api/users/"+path, strings.NewReader(body))
+			req.RemoteAddr = "127.0.0.1:4545"
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Ether-Console-Key", proxyKey)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Ether-Request", "1")
+			got := httptest.NewRecorder()
+			a.Handler().ServeHTTP(got, req)
+			if got.Code != want {
+				t.Fatalf("%s: status %d, want %d", path, got.Code, want)
+			}
+			var result map[string]any
+			if err := json.Unmarshal(got.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		const local = `{"name":"API Local","username":"api-local","password":"local-viewer-test-password"}`
+		const invite = `{"display":"API Invite"}`
+		post("local", local, read, http.StatusForbidden)
+		post("invite", invite, read, http.StatusForbidden)
+		created := post("local", local, full, http.StatusCreated)
+		id, ok := created["id"].(float64)
+		if !ok || id <= 0 || created["password"] != nil {
+			t.Fatal("local response must include an ID and omit the password")
+		}
+		path := fmt.Sprint(int64(id))
+		post(path+"/pause", "", read, http.StatusForbidden)
+		post(path+"/resume", "", read, http.StatusForbidden)
+		post(path+"/pause", "", full, http.StatusOK)
+		post(path+"/resume", "", full, http.StatusOK)
+		invited := post("invite", invite, full, http.StatusCreated)
+		if link, _ := invited["url"].(string); !strings.Contains(link, "#invite=") {
+			t.Fatal("invite response is missing the link")
+		}
+	})
 
 	// 3. Answer "why did Heat buffer last night" using read tools over /ether/mcp.
 	searchRes := mcpCall("catalog_search", map[string]any{"query": "Heat"})

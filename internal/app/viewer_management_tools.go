@@ -25,7 +25,7 @@ const viewerCreateSchema = `{
 		"password":{"type":"string","description":"Required for a local account."},
 		"streamLimit":{"type":"integer","minimum":0,"description":"Zero uses the server limit."},
 		"allowedLibraries":{"type":"array","items":{"type":"integer"},"description":"Omit or leave empty to allow all libraries."},
-		"streamPreferences":{"type":"object","additionalProperties":false,"properties":{
+		"streamPreferences":{"type":"object","required":["subtitleMode","subtitleStyle"],"additionalProperties":false,"properties":{
 			"audioLanguages":{"type":"array","items":{"type":"string"}},
 			"subtitleLanguages":{"type":"array","items":{"type":"string"}},
 			"preferOriginal":{"type":"boolean"},
@@ -55,8 +55,8 @@ func (a *App) viewerManagementTools() []tools.Tool {
 			},
 			Execute: a.proposeViewerCreation,
 		},
-		a.viewerAccessTool("viewer_deactivate", "Pause access", "Pause this viewer's access and sign them out everywhere.", "pause", true),
-		a.viewerAccessTool("viewer_reactivate", "Resume access", "Let this viewer sign in again if they still have access to the server.", "resume", false),
+		a.viewerAccessTool("viewer_deactivate", "Pause access", "Pause this viewer's access and sign them out everywhere.", "Sign out everywhere", "pause", true),
+		a.viewerAccessTool("viewer_reactivate", "Resume access", "Let this viewer sign in again if they still have access to the server.", "Resume access", "resume", false),
 	}
 }
 
@@ -65,7 +65,7 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 		admin.CreateLocalViewerRequest
 		Method string `json:"method"`
 	}
-	if !decodeViewerToolInput(input, &request) || !identity.ValidInviteDisplay(strings.TrimSpace(request.Name)) || !request.Validate() {
+	if !decodeViewerToolInput(input, &request) || strings.TrimSpace(request.Name) == "" || !request.ViewerSettings.Valid() {
 		return tools.Result{}, tools.Userf("Enter a viewer name and valid playback settings.")
 	}
 	body := request.CreateLocalViewerRequest
@@ -77,6 +77,9 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 	transcript := maps.Clone(saved)
 	switch request.Method {
 	case "local":
+		if !body.Validate() {
+			return tools.Result{}, tools.Userf("Enter a name between 1 and 80 characters.")
+		}
 		if tools.IsApprovalReplay(ctx) {
 			password, err := a.cfg.Unseal(viewerApprovalPassword, body.Password)
 			if err != nil {
@@ -97,6 +100,9 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 		path, methodLabel = "/api/users/local", "Username and password"
 		applyBody = body
 	case "invite":
+		if !identity.ValidInviteDisplay(body.Name) {
+			return tools.Result{}, tools.Userf("Enter a shorter viewer name.")
+		}
 		if _, hasPassword := input["password"]; hasPassword || body.Username != "" {
 			return tools.Result{}, tools.Userf("Choose either an invite link or a username and password.")
 		}
@@ -154,7 +160,7 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 	return tools.Result{Proposal: proposal}, nil
 }
 
-func (a *App) viewerAccessTool(name, title, description, route string, paused bool) tools.Tool {
+func (a *App) viewerAccessTool(name, title, description, summary, route string, paused bool) tools.Tool {
 	return tools.Tool{
 		Name: name, Title: title, Description: description, Audience: tools.AudienceOwner, Owner: "builtin",
 		InputSchema: json.RawMessage(`{"type":"object","required":["viewerId"],"additionalProperties":false,"properties":{"viewerId":{"type":"integer","minimum":1}}}`),
@@ -177,7 +183,7 @@ func (a *App) viewerAccessTool(name, title, description, route string, paused bo
 			}
 			id := strconv.FormatInt(request.ID, 10)
 			return tools.Result{Proposal: &tools.Proposal{
-				Category: title, Description: accessSummary(paused), Input: input,
+				Category: title, Description: summary, Input: input,
 				Details: []tools.ProposalDetail{{Label: "Viewer ID", Value: id}},
 				Apply: func(ctx context.Context) (tools.Result, error) {
 					err := a.curationRequest(ctx, http.MethodPost, "/api/users/"+id+"/"+route, "", nil, nil)
@@ -186,13 +192,6 @@ func (a *App) viewerAccessTool(name, title, description, route string, paused bo
 			}}, nil
 		},
 	}
-}
-
-func accessSummary(paused bool) string {
-	if paused {
-		return "Sign out everywhere"
-	}
-	return "Resume access"
 }
 
 func decodeViewerToolInput(input map[string]any, target any) bool {

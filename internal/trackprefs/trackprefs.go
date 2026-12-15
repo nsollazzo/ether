@@ -197,9 +197,15 @@ func WriteInitialRules(ctx context.Context, tx *sql.Tx, user int64, r Rules) err
 	if err := writeRules(ctx, tx, user, &r); err != nil {
 		return err
 	}
-	audio, _ := json.Marshal(append([]string{}, r.AudioLanguages...))
-	subtitles, _ := json.Marshal(append([]string{}, r.SubtitleLanguages...))
-	_, err := tx.ExecContext(ctx, `UPDATE auth_users SET audio_languages=?, subtitle_languages=? WHERE id=?`, string(audio), string(subtitles), user)
+	mirror := func(languages []string) string {
+		values := make([]string, len(languages))
+		for i, language := range languages {
+			values[i] = strings.ToLower(language)
+		}
+		data, _ := json.Marshal(values)
+		return string(data)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE auth_users SET audio_languages=?, subtitle_languages=? WHERE id=?`, mirror(r.AudioLanguages), mirror(r.SubtitleLanguages), user)
 	return err
 }
 

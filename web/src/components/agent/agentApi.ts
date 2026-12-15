@@ -113,7 +113,7 @@ const curationDetailLabels = new Set<string>([
   msg("Languages"),
 ]);
 
-const viewerApprovalText = new Set([
+const viewerApprovalText = new Set<string>([
   msg("Add viewer"),
   msg("Create viewer"),
   msg("Pause access"),
