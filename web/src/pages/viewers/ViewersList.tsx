@@ -1,11 +1,19 @@
 import { ConsoleAvatar } from "../../components/ConsoleImage";
-import { Button, EmptyState, PagedTable, Skeleton, toast } from "@braedonsaunders/appkit-ui";
+import {
+  Button,
+  EmptyState,
+  PagedTable,
+  Popover,
+  Skeleton,
+  toast,
+} from "@braedonsaunders/appkit-ui";
 import { useState, type ReactNode } from "react";
-import { MonitorSmartphone, Plus, RefreshCw, Users } from "lucide-react";
+import { Ellipsis, Filter, MonitorSmartphone, Plus, RefreshCw, Users } from "lucide-react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAppOptional } from "../../app-context";
 import { ErrorPanel } from "../../components/feedback";
 import { DomainPage } from "../../components/layout";
+import { ToolbarPicker } from "../../components/ToolbarPicker";
 import { loadViewers, viewerName } from "../../components/pickers";
 import { localized, t, tn } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
@@ -108,26 +116,11 @@ export default function ViewersList({ tab = "people" }: { tab?: ViewersTab }) {
         <>
           <People
             key={version}
-            actions={
-              <div className="flex flex-wrap items-center gap-2">
-                {canSyncPlex ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={syncing}
-                    onClick={() => void syncPlex()}
-                  >
-                    <RefreshCw size={14} /> {syncing ? t("Syncing…") : t("Sync shared users")}
-                  </Button>
-                ) : null}
-                <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
-                  <MonitorSmartphone size={14} /> {t("Import from Plex")}
-                </Button>
-                <Button size="sm" onClick={() => setAdding(true)}>
-                  <Plus size={14} /> {t("Add viewer")}
-                </Button>
-              </div>
-            }
+            canSyncPlex={canSyncPlex}
+            syncing={syncing}
+            onSync={() => void syncPlex()}
+            onImport={() => setImporting(true)}
+            onAdd={() => setAdding(true)}
           />
           <AddViewerDrawer
             open={adding}
@@ -174,10 +167,23 @@ function ViewerFieldLabel({ children }: { children: ReactNode }) {
   );
 }
 
-function People({ actions }: { actions: ReactNode }) {
+function People({
+  canSyncPlex,
+  syncing,
+  onSync,
+  onImport,
+  onAdd,
+}: {
+  canSyncPlex: boolean;
+  syncing: boolean;
+  onSync: () => void;
+  onImport: () => void;
+  onAdd: () => void;
+}) {
   const navigate = useNavigate();
   const plexConnected = useAppOptional()?.boot.plexEnabled !== false;
   const [status, setStatus] = useState<PeopleFilter>("active");
+  const [moreOpen, setMoreOpen] = useState(false);
   const state = useAsync(() => loadViewers(true), []);
   // Limits come from the user records; the list still works without them.
   const users = useAsync(() => api.users().catch(() => [] as EtherUser[]), []);
@@ -210,10 +216,34 @@ function People({ actions }: { actions: ReactNode }) {
         ]
       : []),
   ];
+  const plexActions = [
+    ...(canSyncPlex
+      ? [
+          {
+            key: "sync",
+            label: syncing ? t("Syncing…") : t("Sync shared users"),
+            icon: <RefreshCw size={14} />,
+            disabled: syncing,
+            run: onSync,
+          },
+        ]
+      : []),
+    {
+      key: "import",
+      label: t("Import from Plex"),
+      icon: <MonitorSmartphone size={14} />,
+      disabled: false,
+      run: onImport,
+    },
+  ];
   return (
     <div className="people-table grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3">
       <div className="people-actions flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-        <div role="group" aria-label={t("Viewer status")} className="flex flex-wrap gap-1.5">
+        <div
+          role="group"
+          aria-label={t("Viewer status")}
+          className="people-status-chips flex flex-wrap gap-1.5"
+        >
           {filters.map((f) => (
             <button
               key={f.value}
@@ -230,7 +260,73 @@ function People({ actions }: { actions: ReactNode }) {
             </button>
           ))}
         </div>
-        {actions}
+        <div className="people-compact-control">
+          <ToolbarPicker
+            ariaLabel={t("Viewer status")}
+            value={status}
+            options={filters}
+            onChange={setStatus}
+            trigger={<Filter size={14} aria-hidden />}
+            iconOnly
+            className="px-2"
+          />
+        </div>
+        <div className="people-buttons flex flex-wrap items-center gap-2">
+          {plexActions.map((action) => (
+            <Button
+              key={action.key}
+              className="people-plex-button"
+              variant="outline"
+              size="sm"
+              disabled={action.disabled}
+              onClick={action.run}
+            >
+              {action.icon} {action.label}
+            </Button>
+          ))}
+          <Button size="sm" onClick={onAdd} aria-label={t("Add viewer")} title={t("Add viewer")}>
+            <Plus size={14} aria-hidden />{" "}
+            <span className="people-add-label">{t("Add viewer")}</span>
+          </Button>
+          <div className="people-compact-control">
+            <Popover
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              align="end"
+              className="w-max max-w-[calc(100vw-1rem)] p-1"
+              trigger={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8"
+                  aria-label={t("More actions")}
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((open) => !open)}
+                >
+                  <Ellipsis size={16} aria-hidden />
+                </Button>
+              }
+            >
+              <div className="grid">
+                {plexActions.map((action) => (
+                  <Button
+                    key={action.key}
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start"
+                    disabled={action.disabled}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      action.run();
+                    }}
+                  >
+                    {action.icon} {action.label}
+                  </Button>
+                ))}
+              </div>
+            </Popover>
+          </div>
+        </div>
       </div>
       {state.error ? (
         <div className="col-span-full">
