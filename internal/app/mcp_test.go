@@ -67,6 +67,7 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 
 	owner := tools.Principal{IsOwner: true, Surface: "mcp", Scopes: []string{"full"}}
 	viewer := tools.Principal{Surface: "mcp", Scopes: []string{"full"}}
+	ownerRead := tools.Principal{IsOwner: true, Surface: "mcp", Scopes: []string{"read"}}
 	for _, tc := range []struct {
 		name     string
 		readOnly bool
@@ -84,6 +85,11 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		}
 		if _, found := a.extendRT.tools.Lookup(ctx, viewer, tc.name); found {
 			t.Errorf("viewer can access owner MCP tool %s", tc.name)
+		}
+		if !tc.readOnly {
+			if _, found := a.extendRT.tools.Lookup(ctx, ownerRead, tc.name); found {
+				t.Errorf("read-only MCP connection can access write tool %s", tc.name)
+			}
 		}
 	}
 
@@ -456,7 +462,7 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 	t.Run("viewer routes require full owner API access", func(t *testing.T) {
 		issue := func(scope string) string {
 			t.Helper()
-			token, _, err := grants.IssueOwnerAPI(ctx, ownerID, scope, time.Now().Add(time.Hour))
+			token, _, err := grants.IssueOwnerAPI(ctx, ownerID, "Viewer test "+scope, scope, time.Now().Add(time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}
