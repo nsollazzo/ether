@@ -187,13 +187,11 @@ func (a *App) viewerAccessTool(name, title, description, summary, route string, 
 			if viewer.IsOwner {
 				return tools.Result{}, tools.Userf("You can't change your own account this way.")
 			}
-			displayName := strings.TrimSpace(viewer.Title)
+			displayName := strings.TrimSpace(viewerDisplayName(viewer))
 			username := strings.TrimSpace(viewer.Username)
 			switch {
-			case displayName == "" && username == "":
-				displayName = "Unknown viewer"
 			case displayName == "":
-				displayName = username
+				displayName = "Unknown viewer"
 			case username != "" && username != displayName:
 				displayName += " (" + username + ")"
 			}
