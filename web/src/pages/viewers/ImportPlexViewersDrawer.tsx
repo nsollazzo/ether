@@ -371,6 +371,7 @@ export function ImportPlexViewersDrawer({
   const effectiveFilter: CandidateFilter = filterChips.some((c) => c.value === activeFilter)
     ? activeFilter
     : "all";
+  const matchAccountLabel = t("Match account to existing viewer");
 
   const renderAccountRow = (srv: PlexCandidateServer, acct: PlexCandidateAccount) => {
     const key = `${acct.serverId}:${acct.accountId}`;
@@ -464,11 +465,12 @@ export function ImportPlexViewersDrawer({
                   <Plus size={12} /> {t("Add as viewer")}
                 </Button>
 
-                <div className="w-48">
+                <div className="w-48 max-w-full" title={matchAccountLabel}>
                   <Select
                     value={0}
                     disabled={isBusy}
-                    aria-label={t("Match account to existing viewer")}
+                    aria-label={matchAccountLabel}
+                    sheetTitle={matchAccountLabel}
                     onChange={(e) => void matchExisting(acct, Number(e.currentTarget.value))}
                   >
                     <option value={0}>{t("Match existing…")}</option>

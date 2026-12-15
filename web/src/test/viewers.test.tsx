@@ -768,9 +768,9 @@ it("imports viewers from connected Plex servers via drawer", async () => {
   expect(await within(drawer).findByText(/\/invite\/test-token/, {}, WAIT)).toBeInTheDocument();
 
   // Test search filtering by Plex username
-  const searchInput = within(drawer).getByPlaceholderText(
-    /Search by account name or Plex username/i,
-  );
+  const searchInput = within(drawer).getByRole("searchbox", {
+    name: /Search by account name or Plex username/i,
+  });
   fireEvent.change(searchInput, { target: { value: "NonExistent" } });
   expect(within(drawer).queryByText("PlexFriend")).toBeNull();
   expect(within(drawer).getByText(/No accounts match "NonExistent"/i)).toBeInTheDocument();
@@ -994,9 +994,9 @@ it("splits Plex import drawer by Plex.tv relationship and history", async () => 
 
   // Switch back to All and search by plexUsername.
   fireEvent.click(within(filterGroup).getByRole("button", { name: "All (6)" }));
-  const searchInput = within(drawer).getByPlaceholderText(
-    /Search by account name or Plex username/i,
-  );
+  const searchInput = within(drawer).getByRole("searchbox", {
+    name: /Search by account name or Plex username/i,
+  });
   fireEvent.change(searchInput, { target: { value: "alice99" } });
   expect(within(drawer).getByText("Alice Shared")).toBeInTheDocument();
   expect(within(drawer).queryByText("Patricson Poliard")).toBeNull();
