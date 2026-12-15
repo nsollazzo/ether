@@ -64,7 +64,7 @@ func (m *Manager) setupPairingStep(ctx context.Context, plugin, key string) (Rec
 		return Record{}, SetupStep{}, err
 	}
 	step, ok := setupStepOf(record, key)
-	if !ok || step.Pairing == nil || !record.Enabled || m.store.sealer == nil {
+	if !ok || step.Pairing == nil || step.Pairing.Adapter != "" || !record.Enabled || m.store.sealer == nil {
 		return Record{}, SetupStep{}, fmt.Errorf("%w: device pairing is unavailable", ErrUnavailable)
 	}
 	return record, step, nil
