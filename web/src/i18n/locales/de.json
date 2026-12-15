@@ -11476,7 +11476,7 @@
   "m_1c830bbb322f94": "Artikel, die nach Fehlschlägen anderer Anbieter gerettet wurden",
   "m_1c840e54b75953": "Kompatibel mit Sonarr",
   "m_1c866f4a55d6a3": {
-    "one": "Auf {count} verbundenen Server gefunden",
+    "one": "Auf einem verbundenen Server gefunden",
     "other": "Auf {count} verbundenen Servern gefunden"
   },
   "m_1c87491e9a0bed": "Es steht keine Einrichtung aus. Prüfe die Verbindung und versuche es erneut.",
