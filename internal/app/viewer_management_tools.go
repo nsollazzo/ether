@@ -117,16 +117,18 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 	}
 	if len(body.AllowedLibraries) > 0 {
 		names := make([]string, 0, len(body.AllowedLibraries))
+		parts := make([]tools.ProposalDetailValuePart, 0, len(body.AllowedLibraries))
 		for _, id := range body.AllowedLibraries {
-			name := "Unavailable"
+			part := tools.ProposalDetailValuePart{Text: "Unavailable", Translate: true}
 			if a.libraries != nil {
 				if library, err := a.libraries.Get(ctx, id); err == nil && strings.TrimSpace(library.Name) != "" {
-					name = library.Name
+					part = tools.ProposalDetailValuePart{Text: library.Name}
 				}
 			}
-			names = append(names, name)
+			names = append(names, part.Text)
+			parts = append(parts, part)
 		}
-		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: strings.Join(names, ", ")})
+		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: strings.Join(names, ", "), ValueParts: parts})
 	} else {
 		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: "All libraries"})
 	}
@@ -187,18 +189,19 @@ func (a *App) viewerAccessTool(name, title, description, summary, route string, 
 			if viewer.IsOwner {
 				return tools.Result{}, tools.Userf("You can't change your own account this way.")
 			}
-			displayName := strings.TrimSpace(viewerDisplayName(viewer))
+			detail := tools.ProposalDetail{Label: "Viewer", Value: strings.TrimSpace(viewerDisplayName(viewer))}
 			username := strings.TrimSpace(viewer.Username)
 			switch {
-			case displayName == "":
-				displayName = "Unknown viewer"
-			case username != "" && username != displayName:
-				displayName += " (" + username + ")"
+			case detail.Value == "":
+				detail.Value = "Unknown viewer"
+				detail.ValueParts = []tools.ProposalDetailValuePart{{Text: detail.Value, Translate: true}}
+			case username != "" && username != detail.Value:
+				detail.Value += " (" + username + ")"
 			}
 			id := strconv.FormatInt(request.ID, 10)
 			return tools.Result{Proposal: &tools.Proposal{
 				Category: title, Description: summary, Input: input,
-				Details: []tools.ProposalDetail{{Label: "Viewer", Value: displayName}},
+				Details: []tools.ProposalDetail{detail},
 				Apply: func(ctx context.Context) (tools.Result, error) {
 					err := a.curationRequest(ctx, http.MethodPost, "/api/users/"+id+"/"+route, "", nil, nil)
 					return tools.Result{Data: map[string]any{"paused": paused}}, err

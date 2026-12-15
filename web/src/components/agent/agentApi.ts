@@ -130,11 +130,32 @@ const viewerApprovalText = new Set<string>([
   msg("Quality"),
   msg("Maximum resolution"),
   msg("Maximum bitrate"),
-  msg("Viewer ID"),
+  msg("Viewer"),
+  msg("Unknown viewer"),
+  msg("Unavailable"),
 ]);
 
 function viewerApprovalLabel(value: unknown): unknown {
   return typeof value === "string" && viewerApprovalText.has(value) ? t(value) : value;
+}
+
+function viewerApprovalValue(detail: Record_): unknown {
+  const parts = listOf<Record_>(detail.valueParts, "parts");
+  if (parts.length > 0) {
+    return parts
+      .map((part) => (part.translate === true ? viewerApprovalLabel(part.text) : part.text))
+      .join(", ");
+  }
+  switch (detail.label) {
+    case "Name":
+    case "Username":
+    case "Viewer":
+      return detail.value;
+    case "Libraries":
+      return detail.value === "All libraries" ? t("All libraries") : detail.value;
+    default:
+      return viewerApprovalLabel(detail.value);
+  }
 }
 
 function translateApprovalPart(raw: AgentMessage["parts"][number]): AgentMessage["parts"][number] {
@@ -148,10 +169,7 @@ function translateApprovalPart(raw: AgentMessage["parts"][number]): AgentMessage
     const details = listOf<Record_>(approval.details, "details").map((detail) => ({
       ...detail,
       label: viewerApprovalLabel(detail.label),
-      value:
-        detail.label === "Name" || detail.label === "Username"
-          ? detail.value
-          : viewerApprovalLabel(detail.value),
+      value: viewerApprovalValue(detail),
     }));
     return {
       ...approval,

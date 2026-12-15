@@ -599,14 +599,10 @@ func (s *Service) executeTool(ctx context.Context, p tools.Principal, threadID, 
 		})
 		status = "proposal"
 		if aerr == nil {
-			detailParts := []any{}
-			for _, d := range prop.Details {
-				detailParts = append(detailParts, map[string]any{"label": d.Label, "value": d.Value})
-			}
 			toolPart["__extraPart"] = part{
 				"type": "approval-request", "approvalId": appr.ID,
 				"categoryLabel": prop.Category, "description": prop.Description,
-				"details": detailParts, "status": "pending",
+				"details": json.RawMessage(details), "status": "pending",
 			}
 			output["status"] = "pending_approval"
 			output["approvalId"] = appr.ID

@@ -77,8 +77,16 @@ type Proposal struct {
 
 // ProposalDetail is one labelled value shown on an approval card.
 type ProposalDetail struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
+	Label      string                    `json:"label"`
+	Value      string                    `json:"value"`
+	ValueParts []ProposalDetailValuePart `json:"valueParts,omitempty"`
+}
+
+// ProposalDetailValuePart distinguishes translatable copy from literal names.
+// The console joins the parts with commas and older clients can use Value.
+type ProposalDetailValuePart struct {
+	Text      string `json:"text"`
+	Translate bool   `json:"translate,omitempty"`
 }
 
 // Result is what a tool returns.
