@@ -116,11 +116,17 @@ func (a *App) proposeViewerCreation(ctx context.Context, _ tools.Principal, inpu
 		details = append(details, tools.ProposalDetail{Label: "Username", Value: body.Username})
 	}
 	if len(body.AllowedLibraries) > 0 {
-		ids := make([]string, 0, len(body.AllowedLibraries))
+		names := make([]string, 0, len(body.AllowedLibraries))
 		for _, id := range body.AllowedLibraries {
-			ids = append(ids, strconv.FormatInt(int64(id), 10))
+			name := "Unavailable"
+			if a.libraries != nil {
+				if library, err := a.libraries.Get(ctx, id); err == nil && strings.TrimSpace(library.Name) != "" {
+					name = library.Name
+				}
+			}
+			names = append(names, name)
 		}
-		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: strings.Join(ids, ", ")})
+		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: strings.Join(names, ", ")})
 	} else {
 		details = append(details, tools.ProposalDetail{Label: "Libraries", Value: "All libraries"})
 	}
@@ -181,10 +187,20 @@ func (a *App) viewerAccessTool(name, title, description, summary, route string, 
 			if viewer.IsOwner {
 				return tools.Result{}, tools.Userf("You can't change your own account this way.")
 			}
+			displayName := strings.TrimSpace(viewer.Title)
+			username := strings.TrimSpace(viewer.Username)
+			switch {
+			case displayName == "" && username == "":
+				displayName = "Unknown viewer"
+			case displayName == "":
+				displayName = username
+			case username != "" && username != displayName:
+				displayName += " (" + username + ")"
+			}
 			id := strconv.FormatInt(request.ID, 10)
 			return tools.Result{Proposal: &tools.Proposal{
 				Category: title, Description: summary, Input: input,
-				Details: []tools.ProposalDetail{{Label: "Viewer ID", Value: id}},
+				Details: []tools.ProposalDetail{{Label: "Viewer", Value: displayName}},
 				Apply: func(ctx context.Context) (tools.Result, error) {
 					err := a.curationRequest(ctx, http.MethodPost, "/api/users/"+id+"/"+route, "", nil, nil)
 					return tools.Result{Data: map[string]any{"paused": paused}}, err
