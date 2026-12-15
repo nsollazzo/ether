@@ -7,7 +7,7 @@ import {
   Skeleton,
   toast,
 } from "@braedonsaunders/appkit-ui";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Ellipsis, Filter, MonitorSmartphone, Plus, RefreshCw, Users } from "lucide-react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAppOptional } from "../../app-context";
@@ -184,6 +184,26 @@ function People({
   const plexConnected = useAppOptional()?.boot.plexEnabled !== false;
   const [status, setStatus] = useState<PeopleFilter>("active");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const expandedActionsRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    const expandedActions = expandedActionsRef.current;
+    if (!table || !expandedActions) return;
+    const measure = () => {
+      const width = table.clientWidth;
+      if (!width) return;
+      const gap = parseFloat(getComputedStyle(table).columnGap);
+      const searchMin = 12 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setCompact(expandedActions.getBoundingClientRect().width + gap + searchMin > width);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(table);
+    observer?.observe(expandedActions);
+    return () => observer?.disconnect();
+  }, []);
   const state = useAsync(() => loadViewers(true), []);
   // Limits come from the user records; the list still works without them.
   const users = useAsync(() => api.users().catch(() => [] as EtherUser[]), []);
@@ -237,76 +257,83 @@ function People({
     },
   ];
   return (
-    <div className="people-table grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3">
-      <div className="people-actions flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-        <div
-          role="group"
-          aria-label={t("Viewer status")}
-          className="people-status-chips flex flex-wrap gap-1.5"
-        >
-          {filters.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={status === f.value}
-              onClick={() => setStatus(f.value)}
-              className={
-                status === f.value
-                  ? "rounded-full border border-primary/40 bg-primary-subtle px-3 py-1 text-sm font-medium text-primary"
-                  : "rounded-full border border-border bg-surface px-3 py-1 text-sm font-medium text-fg-muted hover:border-border-strong hover:text-fg"
+    <div ref={tableRef} className="people-table grid items-center gap-3">
+      <div className="people-actions">
+        <div className={compact ? "people-measure-actions" : undefined} inert={compact}>
+          <div ref={expandedActionsRef} className="flex w-max items-center gap-3">
+            <div
+              role="group"
+              aria-label={t("Viewer status")}
+              className="flex gap-1.5 whitespace-nowrap"
+            >
+              {filters.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  aria-pressed={status === f.value}
+                  onClick={() => setStatus(f.value)}
+                  className={
+                    status === f.value
+                      ? "rounded-full border border-primary/40 bg-primary-subtle px-3 py-1 text-sm font-medium text-primary"
+                      : "rounded-full border border-border bg-surface px-3 py-1 text-sm font-medium text-fg-muted hover:border-border-strong hover:text-fg"
+                  }
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              {plexActions.map((action) => (
+                <Button
+                  key={action.key}
+                  variant="outline"
+                  size="sm"
+                  disabled={action.disabled}
+                  onClick={action.run}
+                >
+                  {action.icon} {action.label}
+                </Button>
+              ))}
+              <Button size="sm" onClick={onAdd}>
+                <Plus size={14} aria-hidden /> {t("Add viewer")}
+              </Button>
+            </div>
+          </div>
+        </div>
+        {compact && (
+          <div className="flex items-center gap-1.5">
+            <ToolbarPicker
+              ariaLabel={t("Viewer status")}
+              value={status}
+              options={filters}
+              onChange={setStatus}
+              trigger={
+                <span className="relative">
+                  <Filter size={14} aria-hidden />
+                  {status !== "active" && (
+                    <span
+                      aria-hidden
+                      className="absolute -right-1 -top-1 size-2 rounded-full bg-primary"
+                    />
+                  )}
+                </span>
               }
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <div className="people-compact-control">
-          <ToolbarPicker
-            ariaLabel={t("Viewer status")}
-            value={status}
-            options={filters}
-            onChange={setStatus}
-            trigger={
-              <span className="relative">
-                <Filter size={14} aria-hidden />
-                {status !== "active" && (
-                  <span
-                    aria-hidden
-                    className="absolute -right-1 -top-1 size-2 rounded-full bg-primary"
-                  />
-                )}
-              </span>
-            }
-            iconOnly
-            className={
-              status === "active" ? "px-2" : "border-primary/40 bg-primary-subtle px-2 text-primary"
-            }
-          />
-        </div>
-        <div className="people-buttons flex flex-wrap items-center gap-2">
-          {plexActions.map((action) => (
+              iconOnly
+              className={
+                status === "active"
+                  ? "px-2"
+                  : "border-primary/40 bg-primary-subtle px-2 text-primary"
+              }
+            />
             <Button
-              key={action.key}
-              className="people-plex-button"
-              variant="outline"
-              size="sm"
-              disabled={action.disabled}
-              onClick={action.run}
+              size="icon"
+              className="size-8"
+              onClick={onAdd}
+              aria-label={t("Add viewer")}
+              title={t("Add viewer")}
             >
-              {action.icon} {action.label}
+              <Plus size={14} aria-hidden />
             </Button>
-          ))}
-          <Button
-            size="sm"
-            className="people-add-button"
-            onClick={onAdd}
-            aria-label={t("Add viewer")}
-            title={t("Add viewer")}
-          >
-            <Plus size={14} aria-hidden />{" "}
-            <span className="people-add-label">{t("Add viewer")}</span>
-          </Button>
-          <div className="people-compact-control">
             <Popover
               open={moreOpen}
               onOpenChange={setMoreOpen}
@@ -344,7 +371,7 @@ function People({
               </div>
             </Popover>
           </div>
-        </div>
+        )}
       </div>
       {state.error ? (
         <div className="col-span-full">
@@ -371,7 +398,10 @@ function People({
                 title={viewers.length ? t("No viewers match this filter") : t("No viewers yet")}
               />
             }
-            labels={pagedTableLabels({ searchPlaceholder: t("Search viewers…") })}
+            labels={pagedTableLabels({
+              searchLabel: t("Search viewers"),
+              searchPlaceholder: compact ? t("Search…") : t("Search viewers…"),
+            })}
             columns={[
               {
                 key: "name",
