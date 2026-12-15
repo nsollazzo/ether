@@ -84,7 +84,7 @@ func (l *Local) insertLocalViewer(ctx context.Context, username, display, hash s
 	if err = tx.Commit(); err != nil {
 		return 0, err
 	}
-	l.emitViewerCreated(id, display, "local", "local", settings)
+	l.emitViewerCreated(id, username, "local", "local", settings)
 	return id, nil
 }
 

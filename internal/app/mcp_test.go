@@ -21,6 +21,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/agent/tools"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/events"
 	"github.com/braedonsaunders/ether/internal/extend"
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/resolver"
@@ -369,9 +370,9 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		return out.Result.StructuredContent
 	}
 
-	approveInConsole := func(approvalID string) map[string]any {
+	decideInConsole := func(approvalID, outcome string) map[string]any {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/ether/api/agent/approvals/"+approvalID, strings.NewReader(`{"decision":"approved"}`))
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/ether/api/agent/approvals/"+approvalID, strings.NewReader(fmt.Sprintf(`{"decision":%q}`, outcome)))
 		req.Header.Set("Authorization", "Bearer "+ownerToken)
 		req.Header.Set("X-Ether-Console-Key", proxyKey)
 		req.Header.Set("Content-Type", "application/json")
@@ -386,13 +387,19 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 			t.Fatalf("POST /ether/api/agent/approvals/%s status = %d: %s", approvalID, resp.StatusCode, string(b))
 		}
 		var decision map[string]any
-		if err := json.Unmarshal(b, &decision); err != nil || decision["status"] != "approved" {
-			t.Fatalf("approval %s did not apply", approvalID)
+		if err := json.Unmarshal(b, &decision); err != nil || decision["status"] != outcome {
+			t.Fatalf("approval %s did not reach %s", approvalID, outcome)
 		}
 		return decision
 	}
 
+	approveInConsole := func(approvalID string) map[string]any {
+		return decideInConsole(approvalID, "approved")
+	}
+
 	t.Run("viewer approval", func(t *testing.T) {
+		eventLog := events.NewRecorder(a.EventBus(), events.EventViewerAccessChanged)
+		t.Cleanup(eventLog.Close)
 		const password = "viewer-approval-test-password"
 		propose := func(tool string, args map[string]any) string {
 			t.Helper()
@@ -424,7 +431,25 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		if strings.Contains(parts, password) || strings.Contains(parts, "ether-sealed") {
 			t.Fatal("viewer credential reached the approval transcript")
 		}
+		assertScrubbed := func(id, status string) {
+			t.Helper()
+			stored, exists, err := store.GetApproval(ctx, id)
+			_, hasPassword := stored.Input["password"]
+			if err != nil || !exists || stored.Status != status || hasPassword || stored.Input["username"] == nil {
+				t.Fatal("decision did not remove only the sealed password")
+			}
+		}
+		rejected := propose("viewer_create", map[string]any{
+			"name": "Declined Viewer", "method": "local", "username": "declined-mcp", "password": password,
+		})
+		decideInConsole(rejected, "rejected")
+		assertScrubbed(rejected, "rejected")
+		if _, _, err := local.Authenticate(ctx, "declined-mcp", password); err == nil {
+			t.Fatal("declined viewer was created")
+		}
+
 		approveInConsole(id)
+		assertScrubbed(id, "approved")
 		viewerID, _, err := local.Authenticate(ctx, "riley-mcp", password)
 		if err != nil {
 			t.Fatal(err)
@@ -432,6 +457,12 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		viewer, err := a.users.User(ctx, viewerID)
 		if err != nil || viewer.Title != "Riley Morgan" || viewer.StreamLimit != 1 || !reflect.DeepEqual(viewer.AllowedLibraries, []core.LibraryID{2}) {
 			t.Fatal("local name and access settings did not apply")
+		}
+		event := eventLog.WaitFor(t, events.EventViewerAccessChanged, 2*time.Second)
+		access := decodePayload[events.ViewerAccessChangedPayload](t, event)
+		if access.ViewerID != viewerID || access.Username != "riley-mcp" || access.StreamLimit != 1 ||
+			!reflect.DeepEqual(access.AllowedLibraries, []string{"2"}) || access.PreferredQuality != "720p" || access.MaxHeight != 720 || access.Actor != "owner" {
+			t.Fatalf("unexpected viewer access audit: %+v", access)
 		}
 		rules, err := a.trackprefs.GetRules(ctx, viewerID)
 		if err != nil || rules.PreferredQuality != "720p" {
@@ -493,6 +524,11 @@ func TestMCPBuiltinToolsAndEndToEndWorkflow(t *testing.T) {
 		const invite = `{"display":"API Invite"}`
 		post("local", local, read, http.StatusForbidden)
 		post("invite", invite, read, http.StatusForbidden)
+		ownerRead, err := grants.IssueScoped(ctx, ownerID, "owner", core.Device{ID: "owner-read-probe"}, []string{identity.ScopeRead})
+		if err != nil {
+			t.Fatal(err)
+		}
+		post("local", local, ownerRead, http.StatusUnauthorized)
 		created := post("local", local, full, http.StatusCreated)
 		id, ok := created["id"].(float64)
 		if !ok || id <= 0 || created["password"] != nil {
