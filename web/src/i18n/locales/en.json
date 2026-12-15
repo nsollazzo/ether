@@ -1372,7 +1372,6 @@
   "m_0352d0984331bd": "Test SubSource",
   "m_035753a3d0ed4f": "Out today",
   "m_0357bc87b226c4": "File ready to import",
-  "m_0357fb2663d875": "Import users from connected Plex servers",
   "m_0358545fde7826": "Dedicated port",
   "m_035960981be4e1": {
     "one": "{count} failed",
@@ -1884,7 +1883,6 @@
   "m_048dbd529e3798": "PBS",
   "m_048dd35c5d394c": "Stop video transcodes for viewers away from home",
   "m_048e6c12647466": "Difference",
-  "m_048ed63c3c656a": "Search by account name or Plex username…",
   "m_048f49f925b9b6": "Plex audience rating",
   "m_048fe3c66a0f84": "Burned-in subtitles",
   "m_048ff8535bf100": "Generate from files",
@@ -5507,6 +5505,7 @@
   "m_0db91116b19418": "Controlled by active update",
   "m_0db92f56756b59": "Failed refreshes",
   "m_0dba3717f60835": "Match account to existing viewer",
+  "m_0dbadf8763d427": "On plex.tv, share the Ether server with this profile under {access}. Then choose {sync}.",
   "m_0dbb25b7677340": "Sync paused until {when}.",
   "m_0dbb50a9b27e1a": "Streaming service",
   "m_0dbc4d9be5bcf1": "Where converted video is written while it plays. Empty uses the normal temporary folder.",
@@ -6504,7 +6503,6 @@
   "m_102bbdef86d11e": "Always #{position}",
   "m_102c61978bfc50": "TMDB episode group",
   "m_102c6abe56e4d5": "Overview",
-  "m_102dbda5ddb9c0": "Share the Ether server with this profile on plex.tv › Manage Library Access, then Sync shared users.",
   "m_102e498be9cdc7": "Accepted shares ({count})",
   "m_102ecb3bdef52a": "Show friends ({count})",
   "m_10300f13f973e7": "Most played titles",
@@ -11492,7 +11490,10 @@
   "m_1c81a1cef7e823": "Machine identifier",
   "m_1c830bbb322f94": "Articles saved after other providers missed",
   "m_1c840e54b75953": "Compatible with Sonarr",
-  "m_1c866f4a55d6a3": "Found across {count} connected servers",
+  "m_1c866f4a55d6a3": {
+    "one": "Found on {count} connected server",
+    "other": "Found across {count} connected servers"
+  },
   "m_1c87491e9a0bed": "No setup is pending. Check the connection and try again.",
   "m_1c87a81a6d6ecb": "The in-memory log buffer is emptied. Log files on disk are not affected.",
   "m_1c87b580610c45": "Preferences saved",

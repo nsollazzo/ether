@@ -747,11 +747,7 @@ it("imports viewers from connected Plex servers via drawer", async () => {
   const importBtn = await screen.findByRole("button", { name: /Import from Plex/i }, WAIT);
   fireEvent.click(importBtn);
 
-  const drawer = await screen.findByRole(
-    "dialog",
-    { name: /Import users from connected Plex servers/i },
-    WAIT,
-  );
+  const drawer = await screen.findByRole("dialog", { name: "Import from Plex" }, WAIT);
   expect(drawer).toBeInTheDocument();
   expect(await within(drawer).findByText("Old Plex Server", {}, WAIT)).toBeInTheDocument();
   expect(within(drawer).getByText("PlexFriend")).toBeInTheDocument();
@@ -827,11 +823,7 @@ it("keeps suggested match selectable from Match existing dropdown", async () => 
   );
 
   fireEvent.click(await screen.findByRole("button", { name: /Import from Plex/i }, WAIT));
-  const drawer = await screen.findByRole(
-    "dialog",
-    { name: /Import users from connected Plex servers/i },
-    WAIT,
-  );
+  const drawer = await screen.findByRole("dialog", { name: "Import from Plex" }, WAIT);
   expect(
     await within(drawer).findByText("Suggested match: Sam Rivera", {}, WAIT),
   ).toBeInTheDocument();
@@ -944,11 +936,7 @@ it("splits Plex import drawer by Plex.tv relationship and history", async () => 
   );
 
   fireEvent.click(await screen.findByRole("button", { name: /Import from Plex/i }, WAIT));
-  const drawer = await screen.findByRole(
-    "dialog",
-    { name: /Import users from connected Plex servers/i },
-    WAIT,
-  );
+  const drawer = await screen.findByRole("dialog", { name: "Import from Plex" }, WAIT);
 
   expect(
     await within(drawer).findByText("Plex.tv matched: 5 (65 in directory)", {}, WAIT),
@@ -1035,11 +1023,7 @@ it("keeps filtered-out notice visible when all accounts on a connected Plex serv
   );
 
   fireEvent.click(await screen.findByRole("button", { name: /Import from Plex/i }, WAIT));
-  const drawer = await screen.findByRole(
-    "dialog",
-    { name: /Import users from connected Plex servers/i },
-    WAIT,
-  );
+  const drawer = await screen.findByRole("dialog", { name: "Import from Plex" }, WAIT);
   expect(await within(drawer).findByText("12 Plex accounts hidden", {}, WAIT)).toBeInTheDocument();
   expect(within(drawer).queryByText(/No connected Plex Media Servers found/i)).toBeNull();
 });

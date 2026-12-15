@@ -398,7 +398,9 @@ export function ImportPlexViewersDrawer({
               ) : null}
               {acct.isOwner ? <Badge variant="secondary">{t("Server owner")}</Badge> : null}
               {!acct.isOwner && isHomeUser(acct) ? (
-                <Badge variant="info">{managedHome ? t("Managed Home user") : t("Home")}</Badge>
+                <Badge variant="info">
+                  {managedHome ? t("Managed Home user") : t("Plex Home")}
+                </Badge>
               ) : null}
               {!acct.isOwner && hasSource(acct, "ether_share") ? (
                 <Badge variant="success">{t("Shared on Ether")}</Badge>
@@ -495,7 +497,8 @@ export function ImportPlexViewersDrawer({
         {needsHomeShare ? (
           <p className="text-xs text-fg-muted">
             {t(
-              "Share the Ether server with this profile on plex.tv › Manage Library Access, then Sync shared users.",
+              "On plex.tv, share the Ether server with this profile under {access}. Then choose {sync}.",
+              { access: t("Manage Library Access"), sync: t("Sync shared users") },
             )}
           </p>
         ) : null}
@@ -520,12 +523,7 @@ export function ImportPlexViewersDrawer({
   };
 
   return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      title={t("Import users from connected Plex servers")}
-      size="lg"
-    >
+    <Drawer open={open} onClose={onClose} title={t("Import from Plex")} size="lg">
       <div className="space-y-5">
         <p className="text-sm text-fg-muted">
           {t(
@@ -589,7 +587,7 @@ export function ImportPlexViewersDrawer({
               />
               <Input
                 className="pl-9"
-                placeholder={t("Search by account name or Plex username…")}
+                placeholder={t("Search…")}
                 aria-label={t("Search by account name or Plex username")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -603,7 +601,11 @@ export function ImportPlexViewersDrawer({
                     {t("{count} unmapped accounts available", { count: bulkImportCount })}
                   </p>
                   <p className="text-xs text-fg-muted">
-                    {t("Found across {count} connected servers", { count: servers.length })}
+                    {tn(
+                      servers.length,
+                      "Found on {count} connected server",
+                      "Found across {count} connected servers",
+                    )}
                   </p>
                 </div>
                 <Button
