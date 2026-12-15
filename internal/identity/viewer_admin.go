@@ -24,14 +24,25 @@ func (l *Local) CreateViewer(ctx context.Context, username, password string) (in
 
 // CreateNamedViewer sets the display name independently of the login name.
 func (l *Local) CreateNamedViewer(ctx context.Context, username, display, password string, settings ViewerSettings) (int64, error) {
-	if !validUsername(username) {
-		return 0, ErrInvalidUsername
+	if err := ValidateViewerCredentials(username, password); err != nil {
+		return 0, err
 	}
 	hash, err := hashPassword(password)
 	if err != nil {
 		return 0, err
 	}
 	return l.insertLocalViewer(ctx, username, display, hash, settings)
+}
+
+// ValidateViewerCredentials checks the format without hashing the password.
+func ValidateViewerCredentials(username, password string) error {
+	if !validUsername(username) {
+		return ErrInvalidUsername
+	}
+	if len(password) < MinPasswordLength {
+		return ErrPasswordTooShort
+	}
+	return nil
 }
 
 // CreateViewerPasswordless atomically creates an owner-managed local viewer

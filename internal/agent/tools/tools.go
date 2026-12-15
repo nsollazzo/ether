@@ -71,6 +71,8 @@ type Proposal struct {
 	Apply func(ctx context.Context) (Result, error) `json:"-"`
 	// Input is the validated input, stored with the approval for audit.
 	Input map[string]any `json:"input,omitempty"`
+	// TranscriptInput overrides the copy displayed in an MCP conversation.
+	TranscriptInput map[string]any `json:"-"`
 }
 
 // ProposalDetail is one labelled value shown on an approval card.
@@ -81,6 +83,8 @@ type ProposalDetail struct {
 
 // Result is what a tool returns.
 type Result struct {
+	// ConsoleInviteURL is shown once in the console approval response.
+	ConsoleInviteURL string `json:"-"`
 	// Undo holds the private snapshot of an approved, reversible change.
 	Undo json.RawMessage `json:"-"`
 	// Data is sent to the model. Keep it compact and bounded.

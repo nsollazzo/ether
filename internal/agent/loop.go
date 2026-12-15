@@ -725,7 +725,8 @@ func (s *Service) DecideApproval(ctx context.Context, p tools.Principal, id, dec
 }
 
 func (s *Service) applyApproval(ctx context.Context, p tools.Principal, appr *Approval) error {
-	tool, ok := s.catalogue.Lookup(ctx, p, appr.ToolName)
+	replayCtx := tools.WithApprovalReplay(ctx)
+	tool, ok := s.catalogue.Lookup(replayCtx, p, appr.ToolName)
 	if !ok {
 		return tools.Userf("The tool for this change is no longer available.")
 	}
@@ -742,7 +743,7 @@ func (s *Service) applyApproval(ctx context.Context, p tools.Principal, appr *Ap
 		return tools.Userf("The stored change no longer validates: %v", err)
 	}
 	start := time.Now()
-	result, err := tool.Execute(tools.WithApprovalReplay(ctx), p, input)
+	result, err := tool.Execute(replayCtx, p, input)
 	if err != nil {
 		_ = s.store.Audit(ctx, appr.ThreadID, appr.ToolName, principalLabel(p), "error", tools.SafeMessage(err), time.Since(start))
 		return err
@@ -775,6 +776,7 @@ func (s *Service) applyApproval(ctx context.Context, p tools.Principal, appr *Ap
 	applied, err := result.Proposal.Apply(ctx)
 	if err == nil {
 		appr.Result = applied.Data
+		appr.ConsoleInviteURL = applied.ConsoleInviteURL
 		appr.Undo = applied.Undo
 		if len(appr.Undo) > 0 {
 			appr.Result["canUndo"] = true

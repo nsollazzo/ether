@@ -172,10 +172,14 @@ func (i *Invite) CreateViewerForRequest(ctx context.Context, display, key string
 	return i.CreateViewerWithSettings(ctx, display, key, ViewerSettings{})
 }
 
+func ValidInviteDisplay(display string) bool {
+	return len(display) > 0 && len(display) <= 128 && strings.TrimSpace(display) == display
+}
+
 // CreateViewerWithSettings creates the first invite and applies settings in
 // the same transaction as membership.
 func (i *Invite) CreateViewerWithSettings(ctx context.Context, display, key string, settings ViewerSettings) (int64, string, error) {
-	if len(display) == 0 || len(display) > 128 || strings.TrimSpace(display) != display {
+	if !ValidInviteDisplay(display) {
 		return 0, "", ErrInvalidInviteRequest
 	}
 	var raw [32]byte

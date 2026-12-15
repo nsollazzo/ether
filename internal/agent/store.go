@@ -89,6 +89,7 @@ type Approval struct {
 	Details                           json.RawMessage
 	Status, DecisionNote              string
 	FailureReason                     string
+	ConsoleInviteURL                  string `json:"-"`
 	// Result is returned to the editor, and persisted for reversible changes.
 	Result map[string]any
 	Undo   json.RawMessage
