@@ -48,7 +48,7 @@ func TestCompleteAdapterSetupPairingRequiresRedeemedGrant(t *testing.T) {
 	man.Ether.Contributes.MediaKinds[0].Sync = KindSyncDecl{Mode: KindSyncPush}
 	man.Ether.Capabilities = append(man.Ether.Capabilities, CapFrontendAdapter)
 	man.Ether.Contributes.FrontendAdapters = []FrontendAdapterMeta{{
-		Key: "reader", Label: "Reader", PathPrefix: "/reader", Auth: "ether_token",
+		Key: "reader", Label: "Reader", PathPrefix: "/reader", Auth: "ether_token", ProtocolHint: "custom",
 		Libraries: []string{"recording"}, PairingPaths: []string{"/pair"},
 	}}
 	man.Ether.Contributes.Setup = &SetupMeta{Steps: []SetupStep{{

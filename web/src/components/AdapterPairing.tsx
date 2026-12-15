@@ -212,8 +212,8 @@ export function PairingCodeField({
   return (
     <div className="space-y-2">
       {pairingCode ? (
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="min-w-0 flex-1 basis-44 space-y-3">
+        <div className="flex flex-col items-start gap-4 min-[480px]:flex-row min-[480px]:flex-wrap">
+          <div className="w-full min-w-0 space-y-3 min-[480px]:flex-1 min-[480px]:basis-44">
             <ConnectionField label={t("One-time code")} value={pairingCode.code} />
             {showAddress && pairingCode.url && (
               <div className="space-y-1">
