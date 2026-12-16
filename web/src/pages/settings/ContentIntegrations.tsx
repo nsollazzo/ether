@@ -224,6 +224,7 @@ function ServiceFields({
   if (!fields.length) return null;
   return (
     <SchemaGroups
+      key={JSON.stringify(source.service.values)}
       groups={[{ id: "integration", title: t("Settings"), fields }]}
       value={values}
       onChange={onChange}
