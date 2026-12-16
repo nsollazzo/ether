@@ -8,6 +8,14 @@ import type { QualityProfile, ResolverTrace, ReleasePreferenceResult } from "./t
 export const NOT_MEDIA_FILE_REASON = "Not a media file";
 
 export function releaseReasonLabel(reason: string): string {
+  if (
+    reason ===
+    "A ready copy arrived while the first copy was being checked. Ether switched when the first copy could not be confirmed."
+  ) {
+    return t(
+      "A ready copy arrived while the first copy was being checked. Ether switched when the first copy could not be confirmed.",
+    );
+  }
   const runtime = /^Runtime (\d+) min doesn’t match the expected (\d+) min$/.exec(reason);
   if (runtime) {
     return t("Runtime {actual} min doesn’t match the expected {expected} min", {
