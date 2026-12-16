@@ -65,6 +65,8 @@ type Session struct {
 	velaRungSwitch          bool
 	adjacentWarm            *adjacentRungWarm
 	lastAdjacentWarm        time.Time
+	lastWarmReplacement     time.Time
+	warmReplacementDraining bool
 	lastWarmRunID           int
 	playbackPosition        time.Duration
 	playbackReportedAt      time.Time
@@ -480,6 +482,7 @@ type run struct {
 	seq                int
 	reason             string
 	startSeg           int
+	warmCatchupSegment int // requested segment a promoted warm is producing toward
 	spec               runSpec
 	proc               Process
 	watchWork          *encoderWork
