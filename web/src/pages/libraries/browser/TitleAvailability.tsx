@@ -32,6 +32,7 @@ import { errorMessage } from "../../../lib/api";
 import type { TitleDetail } from "../../../lib/contract";
 import { formatBytes } from "../../../lib/format";
 import { useAsync } from "../../../lib/hooks";
+import { explainPlexServerStepAside } from "../../../lib/plex-servers";
 import {
   MEDIA_MOVIE,
   MEDIA_TV,
@@ -104,6 +105,13 @@ export function TitleAvailability({
     isShow ? searchKey : title.key,
     isShow ? "episode" : title.type,
   );
+  const movieKey = title.type === "movie" ? Number(title.key) : 0;
+  const stepAside = useAsync(
+    (signal) =>
+      movieKey > 0 ? explainPlexServerStepAside(movieKey, signal) : Promise.resolve(undefined),
+    [revision],
+    title.key,
+  ).data;
   const movieUnreleased =
     title.type === "movie" && !arrDownloaded && !revision && !title.isReleased;
 
@@ -115,6 +123,13 @@ export function TitleAvailability({
 
   return (
     <div className="catalog-tab">
+      {stepAside?.hidden ? (
+        <Notice icon={<ShieldAlert size={16} />}>
+          {t("Hidden on Plex apps: {server} holds this movie.", {
+            server: stepAside.servers.join(", ") || t("your server"),
+          })}
+        </Notice>
+      ) : null}
       {!isShow && !arrDownloaded ? <MovieVerdict code={code} /> : null}
       {isShow ? (
         <div className="catalog-avail-pick">
