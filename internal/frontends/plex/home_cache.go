@@ -589,9 +589,15 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 			soft += fmt.Sprintf("|%d|%d", revisions.Generation, revisions.Admissions)
 		}
 	}
-	// Restricted views and library Recommended keep the existing scope
-	// and availability guarantees. Unrestricted Home can show its last
-	// screen while refreshing layout, plugin content and viewing activity.
+	// Hosts that only provide the combined layout revision cannot distinguish
+	// saved layout changes from generated row changes.
+	savedLayout := layoutSettings
+	if savedLayout == 0 {
+		savedLayout = layout
+	}
+	// Restricted views and library Recommended keep the existing scope and
+	// availability guarantees. Generated rows and viewing activity can refresh
+	// behind an unrestricted Home screen.
 	volatile := serveStale && !restricted && !section
 	if serveStale && layoutSettings != 0 {
 		soft += fmt.Sprintf("|layout:%d", layout)
@@ -615,8 +621,6 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 	}
 	if restricted {
 		hard += "|" + strconv.FormatInt(rev.Policy, 36)
-	} else if !section || !rev.ScopedSectionHubs {
-		soft += "|" + strconv.FormatInt(rev.Policy, 36)
 	}
 	if live, ok := s.svc().liveTV.(frontend.LiveHomeShelves); ok && s.liveTVEnabled() {
 		soft += "|" + live.LiveHomeRevision(ctx, pr.User)
@@ -625,9 +629,9 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 	soft += "|" + hc.Daypart + "|" + strconv.FormatBool(hc.Weekend) + "|" + hc.Now.Format("2006-01-02T15")
 	// Keep rules, account access and library visibility in the safety stamp.
 	// Restricted viewers retain their stricter authorization revision.
-	visibility := fmt.Sprintf("%q|%q|%d|%d|%d|%d|%d|%d|%d|%d|%t|%s%s",
-		rev.ViewerVisibility, rev.AvailabilityRows, availability, config, libs, pins,
-		grants, accounts, safety, hidden, restricted, userJSON, sectionHard)
+	visibility := fmt.Sprintf("%q|%q|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%t|%t|%s%s",
+		rev.ViewerVisibility, rev.AvailabilityRows, availability, savedLayout, config, libs, pins,
+		grants, accounts, safety, hidden, rev.Policy, restricted, pr.User.Delegated, userJSON, sectionHard)
 	if restricted {
 		visibility += "|" + hard
 	}
