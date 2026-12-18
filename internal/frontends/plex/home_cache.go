@@ -78,6 +78,11 @@ type homeBuild struct {
 	pluginPartial bool
 }
 
+func (b homeBuild) isCutShort(ctx context.Context) bool {
+	return frontend.FullHomeBuild(ctx) && b.pluginPartial && b.err == nil && b.outcome != homeFailed &&
+		b.mc != nil && len(b.mc.Hub) > 0 && !homeRowsPartial(ctx)
+}
+
 type homeBuildFunc func(ctx context.Context, r *http.Request) homeBuild
 
 type homeEntry struct {
@@ -109,8 +114,18 @@ type homeEntry struct {
 	pending     bool // refresh template without a reusable response
 	queued      bool
 	flight      *homeFlight
+	managed     bool
+	cutShort    bool // non-empty screen from an incomplete plugin scan
 
 	pluginPartial bool
+}
+
+func (e *homeEntry) matches(hard homeStamp, soft string) bool {
+	if e.cutShort {
+		// Require the inputs that normally allow a background refresh too.
+		return e.hard == hard && e.soft == soft
+	}
+	return e.hard.matches(hard, e.pluginItems)
 }
 
 type homeFlight struct {
@@ -196,7 +211,7 @@ func (s *Server) serveHome(w http.ResponseWriter, r *http.Request, route string,
 	now := time.Now()
 	c.mu.Lock()
 	e := c.entries[key]
-	valid := e != nil && !e.pending && e.hard.matches(hard, e.pluginItems) && responseexpiry.Valid(e.until, s.now())
+	valid := e != nil && !e.pending && e.matches(hard, soft) && responseexpiry.Valid(e.until, s.now())
 	if valid && len(e.checks) != 0 {
 		c.mu.Unlock()
 		valid = e.checks.Valid(ctx)
@@ -213,10 +228,13 @@ func (s *Server) serveHome(w http.ResponseWriter, r *http.Request, route string,
 				e.tmpl, e.pr = detachedTemplate(r, pr)
 				e.smallHost = smallHost
 			}
-			stale := e.soft != soft || age >= homeRefreshAfter || (e.outcome == homeProvisional || e.pluginPartial) && age >= homeProvisionalRefresh
+			stale := e.cutShort || e.soft != soft || age >= homeRefreshAfter || (e.outcome == homeProvisional || e.pluginPartial) && age >= homeProvisionalRefresh
 			body, gz, offset, total := e.body, e.gz, e.offset, e.total
 			impressions, warm, section := e.impressions, e.warm, e.section
 			c.mu.Unlock()
+			if e.cutShort {
+				markHomePartial(w)
+			}
 			if head {
 				s.writeBody(w, r, http.StatusOK, body, gz, offset, total)
 				return
@@ -259,16 +277,15 @@ func (s *Server) serveHome(w http.ResponseWriter, r *http.Request, route string,
 		return
 	}
 	publishHomePartial(r, e.body)
-	if b.skipCache || b.outcome == homeFailed {
-		w.Header().Set("X-Ether-Home-Partial", "1")
-		w.Header().Set("Cache-Control", "no-store")
+	if b.skipCache || b.outcome == homeFailed || e.cutShort {
+		markHomePartial(w)
 	}
 	s.collectHomeEntryFacts(r, b, e)
 	// Publish before the response can reach another device and before browse
 	// prewarming or impression recording schedules follow-up work.
-	if !b.skipCache && cacheable {
+	if cacheable && (!b.skipCache || e.cutShort) {
 		s.storeHome(ctx, e)
-		if e.pluginPartial {
+		if e.cutShort || e.pluginPartial {
 			s.queueHomeRefresh(key, e)
 		}
 	}
@@ -288,6 +305,7 @@ func (s *Server) prepareHomeEntry(r *http.Request, b homeBuild, e homeEntry) (*h
 	e.builtAt = time.Now()
 	e.usedAt = e.builtAt
 	e.outcome, e.pluginItems, e.section = b.outcome, b.pluginItems, b.section
+	e.cutShort = b.isCutShort(r.Context())
 	e.pluginPartial = b.pluginPartial && !frontend.FullHomeBuild(r.Context())
 	if e.outcome == homeComplete && len(b.mc.Hub) == 0 {
 		e.outcome = homeEmpty
@@ -397,8 +415,7 @@ func (s *Server) writeHomeBuild(w http.ResponseWriter, r *http.Request, b homeBu
 		return
 	}
 	if b.skipCache || b.outcome == homeFailed {
-		w.Header().Set("X-Ether-Home-Partial", "1")
-		w.Header().Set("Cache-Control", "no-store")
+		markHomePartial(w)
 	}
 	pr := FromContext(r.Context())
 	s.write(w, r, b.mc)
@@ -406,6 +423,11 @@ func (s *Server) writeHomeBuild(w http.ResponseWriter, r *http.Request, b homeBu
 		s.recordCompactImpressions(pr, s.hubContext(pr, b.section), s.impressionHubs(pr, b.mc.Hub, b.served))
 	}
 	s.warmBrowseLink(r.Context(), pr, b.mc.Hub)
+}
+
+func markHomePartial(w http.ResponseWriter) {
+	w.Header().Set("X-Ether-Home-Partial", "1")
+	w.Header().Set("Cache-Control", "no-store")
 }
 
 // liveSessionOnClient reports a live playback session of this viewer on
@@ -590,7 +612,7 @@ func detachedTemplate(r *http.Request, pr *Request) (*http.Request, Request) {
 }
 
 func (s *Server) storeHome(ctx context.Context, e *homeEntry) {
-	if e.outcome == homeFailed || (isSectionHome(e.route) && e.outcome == homeProvisional) || !responseexpiry.Valid(e.until, s.now()) || !e.checks.Valid(ctx) {
+	if e.outcome == homeFailed || (isSectionHome(e.route) && e.outcome == homeProvisional && !e.cutShort) || !responseexpiry.Valid(e.until, s.now()) || !e.checks.Valid(ctx) {
 		return
 	}
 	e.size = int64(len(e.body)+len(e.gz)) + 2048
@@ -620,6 +642,9 @@ func (s *Server) storeHome(ctx context.Context, e *homeEntry) {
 		}
 		// Compare build starts so a slow build cannot undo a newer publication.
 		if old.generation > e.generation || old.hard.recommendations > e.hard.recommendations {
+			return
+		}
+		if e.cutShort && !old.pending && !old.cutShort && old.outcome < homeProvisional {
 			return
 		}
 		if e.outcome == homeProvisional && old.outcome < homeProvisional && old.hard.matches(e.hard, old.pluginItems) &&
@@ -676,7 +701,7 @@ func (s *Server) queueHomeRefresh(key string, expected *homeEntry) {
 	c := s.homeCache()
 	c.mu.Lock()
 	e := c.entries[key]
-	if e != expected || e.queued || e.flight != nil {
+	if c.closing || e != expected || e.queued || e.flight != nil {
 		c.mu.Unlock()
 		return
 	}
@@ -720,7 +745,14 @@ func (s *Server) refreshHome(key string) {
 	e.queued = false
 	// Claim the flight before reading revisions so a concurrent request
 	// cannot schedule another rebuild while this one samples its inputs.
+	parent := s.ctx
 	flight := &homeFlight{hard: e.hard}
+	if e.cutShort {
+		var cancel context.CancelFunc
+		parent, cancel = context.WithCancel(parent)
+		flight.cancel = cancel
+		defer cancel()
+	}
 	e.flight = flight
 	build, tmpl, prc := e.build, e.tmpl, e.pr
 	c.generation++
@@ -737,7 +769,7 @@ func (s *Server) refreshHome(key string) {
 	}()
 	// Start from the server context so an exact rebuild has its own deadline
 	// and can fill rows that exceeded the foreground budget.
-	ctx, finish, admitted := frontend.StartHomeBuild(s.ctx, func(row string) {
+	ctx, finish, admitted := frontend.StartHomeBuild(parent, func(row string) {
 		s.log.Warn("Home took too long to build", "route", route, "row", row, "problem", "home-build-timeout")
 	})
 	if !admitted {
@@ -758,12 +790,19 @@ func (s *Server) refreshHome(key string) {
 	if !ok || err != nil {
 		return
 	}
-	hard, soft := s.homeStamps(ctx, pr, rev, route)
+	hard, soft := s.homeResponseStamps(ctx, pr, rev, route, e.managed)
+	if e.cutShort {
+		if !e.matches(hard, soft) {
+			return
+		}
+		ctx = frontend.WithHomeModelWait(ctx)
+		ctx = withHomeBuildRevision(withFullHomeRowBudget(ctx), pr, rev)
+	}
 	if isSectionHome(route) && !recorded.matches(hard, e.pluginItems) {
 		// This entry cannot be served under the new visibility rules.
 		return
 	}
-	if !e.pending && !e.pluginPartial && isSectionHome(route) && recordedSoft == soft && time.Since(e.builtAt) < homeRefreshAfter {
+	if !e.pending && !e.cutShort && !e.pluginPartial && isSectionHome(route) && recordedSoft == soft && time.Since(e.builtAt) < homeRefreshAfter {
 		return
 	}
 	buildCtx, expiry, cacheable := s.getHost().TrackBrowseExpiry(withSectionHubGateRevision(ctx, rev))
@@ -772,11 +811,11 @@ func (s *Server) refreshHome(key string) {
 	}
 	r := tmpl.WithContext(buildCtx)
 	b := s.buildHomeScreen(r, build)
-	if b.err != nil || b.skipCache || b.outcome == homeFailed || pr.versionErr != nil || ctx.Err() != nil {
+	if b.err != nil || (b.skipCache && !b.isCutShort(buildCtx)) || b.outcome == homeFailed || pr.versionErr != nil || ctx.Err() != nil {
 		return
 	}
 	entry, err := s.prepareHomeEntry(r, b, homeEntry{key: key, route: route, hard: hard, soft: soft,
-		generation: generation, scope: e.scope, build: build, flight: flight, until: expiry.Until(), checks: expiry.Checks()})
+		generation: generation, scope: e.scope, build: build, flight: flight, managed: e.managed, until: expiry.Until(), checks: expiry.Checks()})
 	if err == nil {
 		s.collectHomeEntryFacts(r, b, entry)
 		s.storeHome(ctx, entry)
