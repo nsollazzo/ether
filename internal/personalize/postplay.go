@@ -163,9 +163,9 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 	if src.CollectionID != 0 {
 		var err error
 		if stored, ok := e.catalog.(interface {
-			DetailCollection(context.Context, *core.User, int64) (string, []core.Title, error)
+			ReleasedDetailCollection(context.Context, *core.User, int64) ([]core.Title, error)
 		}); ok {
-			_, collection, err = stored.DetailCollection(ctx, user, src.CollectionID)
+			collection, err = stored.ReleasedDetailCollection(ctx, user, src.CollectionID)
 		} else {
 			_, collection, err = e.catalog.Collection(ctx, src.CollectionID)
 		}

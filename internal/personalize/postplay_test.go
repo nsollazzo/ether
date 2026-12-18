@@ -19,8 +19,8 @@ func (c *publishedPostPlayCatalog) DetailMatches(context.Context, *core.User, co
 	return c.candidates, c.recommendations, nil
 }
 
-func (c *publishedPostPlayCatalog) DetailCollection(context.Context, *core.User, int64) (string, []core.Title, error) {
-	return "", c.collection, nil
+func (c *publishedPostPlayCatalog) ReleasedDetailCollection(context.Context, *core.User, int64) ([]core.Title, error) {
+	return c.collection, nil
 }
 
 func TestPostPlayUsesPublishedTitleConnectionsBeforePersonalPicks(t *testing.T) {
