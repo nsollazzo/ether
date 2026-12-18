@@ -2,6 +2,7 @@ package experience
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -290,16 +291,8 @@ func (c Continue) advanceSeries(ctx context.Context, viewer *core.User, titles [
 		show := showByEpisode[h.Key]
 		var ordered []core.Title
 		if grouped[show] {
-			eps, e := c.Grandchildren(ctx, show)
-			if e != nil {
-				continue
-			}
-			for i := range eps {
-				if eps[i].Key == current {
-					ordered = eps[i+1:]
-					break
-				}
-			}
+			eps, err := c.Grandchildren(core.WithPartialEpisodeList(ctx, show), show)
+			ordered = continueEpisodeSuffix(eps, current, err)
 		}
 		orderedCtx := ctx
 		if c.PrepareVisibility != nil && frontend.LibraryRestricted(viewer) && len(ordered) > 0 {
@@ -370,6 +363,21 @@ func (c Continue) advanceSeries(ctx context.Context, viewer *core.User, titles [
 	return titles
 }
 
+func continueEpisodeSuffix(eps []core.Title, previous core.RatingKey, err error) []core.Title {
+	var partial *core.PartialEpisodeList
+	if errors.As(err, &partial) {
+		return frontend.PartialEpisodeSuffix(eps, previous, partial)
+	}
+	if err == nil {
+		for i := range eps {
+			if eps[i].Key == previous {
+				return eps[i+1:]
+			}
+		}
+	}
+	return nil
+}
+
 // appendNextHome walks one successor per unfinished show at each step, so a
 // watched episode or a title outside the library does not start point reads.
 func (c Continue) appendNextHome(ctx context.Context, viewer *core.User, titles []core.Title, state map[core.RatingKey]core.WatchStatus, recent []core.HistoryEntry, showByEpisode map[core.RatingKey]core.RatingKey, grouped map[core.RatingKey]bool, homeOrder frontend.HomeEpisodeOrder) []core.Title {
@@ -397,16 +405,10 @@ func (c Continue) appendNextHome(ctx context.Context, viewer *core.User, titles 
 		ordered := groups[show].Episodes
 		if homeOrder == nil {
 			var err error
-			ordered, err = c.Grandchildren(ctx, show)
-			if err != nil {
-				continue
-			}
-		}
-		for j := range ordered {
-			if ordered[j].Key == h.Key {
-				walks[i].ordered = ordered[j+1:]
-				break
-			}
+			ordered, err = c.Grandchildren(core.WithPartialEpisodeList(ctx, show), show)
+			walks[i].ordered = continueEpisodeSuffix(ordered, h.Key, err)
+		} else {
+			walks[i].ordered = continueEpisodeSuffix(ordered, h.Key, nil)
 		}
 	}
 	now := c.Now()

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/markers"
 )
 
@@ -460,17 +461,18 @@ func (p *Prefetcher) playablePick(ctx context.Context, user *core.User, t *core.
 		if p.deps.State == nil {
 			return nil, nil
 		}
-		eps, err := p.deps.Catalog.Grandchildren(ctx, t.Key)
-		if err != nil {
+		eps, err := p.deps.Catalog.Grandchildren(core.WithPartialEpisodeList(ctx, t.Key), t.Key)
+		var partial *core.PartialEpisodeList
+		if err != nil && !errors.As(err, &partial) {
 			return nil, fmt.Errorf("episodes of %s: %w", t.Key, err)
 		}
-		var eligible []*core.Title
+		var eligible []core.Title
 		var keys []core.RatingKey
 		now := p.now()
 		for i := range eps {
 			ep := &eps[i]
 			if ep.Season > 0 && !ep.Released.After(now) {
-				eligible = append(eligible, ep)
+				eligible = append(eligible, *ep)
 				keys = append(keys, ep.Key)
 			}
 		}
@@ -481,9 +483,13 @@ func (p *Prefetcher) playablePick(ctx context.Context, user *core.User, t *core.
 		if err != nil {
 			return nil, fmt.Errorf("watch state for %s: %w", t.Key, err)
 		}
+		if partial != nil {
+			return frontend.SelectPartialNextEpisode(eligible, statuses, true, nil, partial), nil
+		}
 		var resume, unwatched *core.Title
 		var resumeState core.WatchStatus
-		for _, ep := range eligible {
+		for i := range eligible {
+			ep := &eligible[i]
 			ws := statuses[ep.Key]
 			ws.Key = ep.Key
 			if ws.MoreRecentResume(resumeState) {

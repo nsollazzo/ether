@@ -974,16 +974,49 @@ func (s *Service) Grandchildren(ctx context.Context, u *core.User, k core.Rating
 	load := s.episodeLoader(ctx, showKey(k))
 	l, pref, err := s.layoutWithPref(ctx, u, k, load)
 	if err != nil {
-		return nil, err
+		var partial *core.PartialEpisodeList
+		if !errors.As(err, &partial) {
+			return nil, err
+		}
+		items, _ := load()
+		return items, s.partialGroupOrder(ctx, k, pref, partial)
 	}
 	if l == nil && k.Kind() != core.KindShow {
 		load = s.episodeLoader(ctx, k)
 	}
 	items, err := load()
 	if err != nil {
+		var partial *core.PartialEpisodeList
+		if errors.As(err, &partial) {
+			return orderTitles(pref, items, l.episodePositions()), s.partialGroupOrder(ctx, k, pref, partial)
+		}
 		return nil, err
 	}
 	return orderTitles(pref, items, l.episodePositions()), nil
+}
+
+func (s *Service) partialGroupOrder(ctx context.Context, show core.RatingKey, pref Preference, partial *core.PartialEpisodeList) error {
+	if pref.GroupID == "" {
+		return partial
+	}
+	proof := *partial
+	proof.GroupNext = make(map[core.RatingKey]core.RatingKey)
+	group, err := s.group(ctx, pref.GroupID, ctx.Value(homeOrderReadKey{}) != nil)
+	if err != nil || group.mapping == nil {
+		return &proof
+	}
+	var previous core.RatingKey
+	for season := range group.mapping.Seasons() {
+		for episode := range season.Episodes() {
+			key := core.EpisodeKey(show.TMDB(), episode.Aired.Season, episode.Aired.Episode)
+			if episode.Aired.Season == 0 && pref.Specials == "hidden" {
+				continue
+			}
+			proof.GroupNext[previous] = key
+			previous = key
+		}
+	}
+	return &proof
 }
 
 // OrderStoredGrandchildren presents only the canonical episodes supplied by the caller.

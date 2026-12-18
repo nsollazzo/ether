@@ -116,10 +116,10 @@ func (c *availabilityCatalog) GatedEpisodes(ctx context.Context, episodes []core
 
 func (c *availabilityCatalog) Grandchildren(ctx context.Context, k core.RatingKey) ([]core.Title, error) {
 	ts, e := c.Catalog.Grandchildren(ctx, k)
-	if e != nil {
+	if e != nil && len(ts) == 0 {
 		return nil, e
 	}
-	return c.stepAside.FilterTV(ctx, c.availability.FilterDiscovery(ctx, c.Catalog.FilterVisibility(ctx, ts))), nil
+	return c.stepAside.FilterTV(ctx, c.availability.FilterDiscovery(ctx, c.Catalog.FilterVisibility(ctx, ts))), e
 }
 func (c *availabilityCatalog) Search(ctx context.Context, q string, types []core.MediaType, n int) ([]core.Title, error) {
 	gf, err := c.availability.PagingFilter(ctx, core.Filter{})

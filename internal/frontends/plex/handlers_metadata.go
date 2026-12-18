@@ -1022,8 +1022,15 @@ func (s *Server) sameDayUnavailableFunc(ctx context.Context, pr *Request, items 
 
 // showOnDeck picks the episode to resume or start next.
 func (s *Server) showOnDeck(ctx context.Context, pr *Request, show frontend.RatingKey, memo showEpisodes) (*frontend.Title, map[frontend.RatingKey]frontend.WatchStatus) {
-	eps, err := s.episodesOfShow(ctx, pr, memo, show)
-	if err != nil {
+	var eps []frontend.Title
+	var err error
+	if held, ok := memo[show]; ok && held.err == nil {
+		eps = held.eps
+	} else {
+		eps, err = s.metadataGrandchildren(frontend.WithPartialEpisodeList(ctx, show), pr, show)
+	}
+	var partial *frontend.PartialEpisodeList
+	if err != nil && !errors.As(err, &partial) {
 		return nil, nil
 	}
 	if len(eps) == 0 && frontend.ColdDetail(ctx, show) {
@@ -1045,6 +1052,9 @@ func (s *Server) showOnDeck(ctx context.Context, pr *Request, show frontend.Rati
 	vis := frontend.Visibility{Policy: s.policy()}
 	eps = vis.Listed(frontend.WithCatalogViewer(ctx, pr.User), eps)
 	st := s.stateFor(ctx, pr, eps)
+	if partial != nil {
+		return frontend.SelectPartialNextEpisode(eps, st, true, s.sameDayUnavailableFunc(ctx, pr, eps), partial), st
+	}
 	next := s.exp().ShowOnDeck(eps, st, nil)
 	if next == nil || st[next.Key].CurrentResume() {
 		return next, st

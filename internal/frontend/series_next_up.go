@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -53,6 +54,44 @@ func SelectNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumable bool
 		}
 	}
 	return nil
+}
+
+// SelectPartialNextEpisode resumes held progress or selects a proven
+// successor. An unavailable or absent successor ends the walk at that gap.
+func SelectPartialNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumable bool, unavailable func(*Title) bool, partial *PartialEpisodeList) *Title {
+	var selection nextEpisodeSelection
+	for i := range eps {
+		selection.add(&eps[i], st[eps[i].Key], resumable)
+	}
+	if selection.resume != nil {
+		return selection.resume
+	}
+	var previous RatingKey
+	if selection.completed != nil {
+		previous = selection.completed.Key
+	}
+	for _, ep := range PartialEpisodeSuffix(eps, previous, partial) {
+		if !st[ep.Key].ContinueFinished() {
+			if unavailable == nil || !unavailable(&ep) {
+				return &ep
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// PartialEpisodeSuffix walks only the neighbors supported by the held list.
+func PartialEpisodeSuffix(eps []Title, previous RatingKey, partial *PartialEpisodeList) []Title {
+	var out []Title
+	for {
+		i := slices.IndexFunc(eps, func(ep Title) bool { return partial.AllowsSuccessor(previous, ep.Key) })
+		if i < 0 {
+			return out
+		}
+		out = append(out, eps[i])
+		previous = eps[i].Key
+	}
 }
 
 // nextEpisodeSelection consumes episodes in presentation order, retaining the
@@ -109,11 +148,13 @@ func loadSeriesNextUp(ctx context.Context, exp Experience, viewer *Viewer, devic
 	if !series.IsPluginItemKey() {
 		q.Sort = core.SortEpisodeSequence
 		q.NoTotal = true
+		ctx = WithPartialEpisodeList(ctx, series)
 	}
 	var selection nextEpisodeSelection
 	for {
 		page, err := exp.Children(ctx, viewer, device, series, q)
-		if err != nil {
+		var partial *PartialEpisodeList
+		if err != nil && !errors.As(err, &partial) {
 			return nil, err
 		}
 		episodes := regularSeriesEpisodes(page.Items, series)
@@ -126,9 +167,15 @@ func loadSeriesNextUp(ctx context.Context, exp Experience, viewer *Viewer, devic
 			if err != nil {
 				return nil, err
 			}
+			if partial != nil {
+				return SelectPartialNextEpisode(episodes, state, resumable, nil, partial), nil
+			}
 			for i := range episodes {
 				selection.add(&episodes[i], state[episodes[i].Key], resumable)
 			}
+		}
+		if partial != nil {
+			return nil, nil
 		}
 		if series.IsPluginItemKey() {
 			// Plugin trees retain their existing remote expansion budget.

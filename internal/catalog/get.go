@@ -1404,9 +1404,17 @@ func (c *Catalog) Grandchildren(ctx context.Context, key core.RatingKey) ([]core
 		return []core.Title{}, nil
 	}
 	cacheable, err := c.loadSeasons(ctx, key.TMDB(), seasons)
-
 	if err != nil {
-		return nil, err
+		return c.partialShowEpisodes(ctx, key, err)
+	}
+	if !cacheable && c.TMDBConfigured() && !key.Allocated() {
+		ready, _, _, err := c.showEpisodeListState(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if !ready {
+			return c.partialShowEpisodes(ctx, key, showEpisodesPending(ctx, key))
+		}
 	}
 	// One membership bind keeps statement count fixed even for a series
 	// with more seasons than SQLite's ordinary placeholder window.
@@ -1481,6 +1489,12 @@ func (c *Catalog) canonicalShowEpisodeList(ctx context.Context, key core.RatingK
 	if ready {
 		return c.storedShowEpisodes(ctx, key)
 	}
+	if held && core.AllowsPartialEpisodeList(ctx, key) {
+		if fillErr == nil {
+			fillErr = showEpisodesPending(ctx, key)
+		}
+		return c.partialShowEpisodes(ctx, key, fillErr)
+	}
 	if !held && errors.Is(fillErr, core.ErrNotFound) {
 		return nil, fillErr
 	}
@@ -1494,6 +1508,48 @@ func (c *Catalog) canonicalShowEpisodeList(ctx context.Context, key core.RatingK
 		return c.storedShowEpisodes(ctx, key)
 	}
 	return nil, showEpisodesPending(ctx, key)
+}
+
+// partialShowEpisodes reads the committed mirror and the published season
+// ends without filling metadata or caching the result.
+func (c *Catalog) partialShowEpisodes(ctx context.Context, key core.RatingKey, cause error) ([]core.Title, error) {
+	if !core.AllowsPartialEpisodeList(ctx, key) || key.Allocated() || ctx.Err() != nil || errors.Is(cause, context.Canceled) {
+		return nil, cause
+	}
+	items, err := c.storedShowEpisodes(ctx, key)
+	if err != nil || len(items) == 0 {
+		return nil, cause
+	}
+	ends, err := c.storedSeasonEnds(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	core.ReportPendingEpisodeList(ctx, key)
+	core.ReportDetailPending(ctx, key, "episodes")
+	core.ReportHomeWorkPending(ctx)
+	return items, &core.PartialEpisodeList{Cause: cause, SeasonEnds: ends}
+}
+
+func (c *Catalog) storedSeasonEnds(ctx context.Context, key core.RatingKey) (map[int]int, error) {
+	rows, err := c.metadataReader(ctx).QueryContext(ctx, `SELECT s.season,s.child_count
+		FROM catalog_titles s WHERE s.show_key=? AND s.type='season' AND s.detail=1
+		AND s.season>0 AND s.child_count>0 AND s.manual_type='' AND s.key<5000000000000000
+		AND s.child_count=(SELECT COUNT(*) FROM catalog_titles e
+			WHERE e.show_key=s.show_key AND e.type='episode' AND e.season=s.season
+			AND e.episode BETWEEN 1 AND s.child_count AND e.key<5000000000000000)`, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ends := make(map[int]int)
+	for rows.Next() {
+		var season, count int
+		if err := rows.Scan(&season, &count); err != nil {
+			return nil, err
+		}
+		ends[season] = count
+	}
+	return ends, rows.Err()
 }
 
 func showEpisodesPending(ctx context.Context, key core.RatingKey) error {

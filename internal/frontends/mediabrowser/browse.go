@@ -552,7 +552,11 @@ func (i *instance) browseRoutes() error {
 				// A missing or unsupported series has no episode row.
 				titles = nil
 			} else if series != 0 {
-				titles, err = i.seriesNextUp(r, v, series)
+				ctx, pending := frontend.WithPendingEpisodeList(r.Context(), series)
+				titles, err = i.seriesNextUp(r.WithContext(ctx), v, series)
+				if pending() {
+					w.Header().Set("Cache-Control", "no-store")
+				}
 				if err != nil {
 					// Jellyfin never fails Next Up; some clients (Roku) exit on
 					// an error here, so answer an empty row and log it (#421).

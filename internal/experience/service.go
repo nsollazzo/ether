@@ -2705,7 +2705,8 @@ func (s *Service) Children(ctx context.Context, viewer *core.Viewer, device core
 	} else {
 		items, err = s.d.Children(ctx, v, key)
 	}
-	if err != nil {
+	var partial *core.PartialEpisodeList
+	if err != nil && !errors.As(err, &partial) {
 		return core.Page{}, err
 	}
 	var admitted map[core.RatingKey]bool
@@ -2767,6 +2768,9 @@ func (s *Service) Children(ctx context.Context, viewer *core.Viewer, device core
 		return startingTitles(out, q)
 	}
 	total := len(out)
+	if partial != nil {
+		return core.Page{Items: out, Total: total}, partial
+	}
 	start := min(max(q.Offset, 0), total)
 	end := total
 	if q.Limit > 0 {
