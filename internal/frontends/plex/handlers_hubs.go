@@ -3215,16 +3215,15 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 	readCtx, cancel := frontend.SearchBudget(ctx)
 	defer cancel()
 	// People are searched beside titles; neither waits for the other.
-	peopleDone := make(chan peopleSearchResult, 1)
 	peopleCtx := frontend.WithSearchPeopleLimit(readCtx, max(64, limit*4))
-	go func() {
-		plugins := frontend.StartSearchRead(peopleCtx, func(ctx context.Context) peopleSearchResult {
+	peopleDone := frontend.StartSearchRead(peopleCtx, func(ctx context.Context) peopleSearchResult {
+		plugins := frontend.StartSearchRead(ctx, func(ctx context.Context) peopleSearchResult {
 			return s.searchPluginPeople(ctx, pr, query, sectionID, limit, true)
 		})
-		catPeople := s.searchPeople(peopleCtx, pr, query, sectionID, limit, true)
-		plugPeople := frontend.ReadSearchResult(peopleCtx, plugins)
-		peopleDone <- mergePeopleSearchResults(catPeople, plugPeople, limit)
-	}()
+		catPeople := s.searchPeople(ctx, pr, query, sectionID, limit, true)
+		plugPeople := frontend.ReadSearchResult(ctx, plugins)
+		return mergePeopleSearchResults(catPeople, plugPeople, limit)
+	})
 	type localSearchRead struct {
 		items    []frontend.Title
 		sections map[frontend.RatingKey]Section

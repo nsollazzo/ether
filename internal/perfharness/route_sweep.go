@@ -335,8 +335,14 @@ func (r *Runner) SweepRoutes(ctx context.Context, owner, portal Viewer, inventor
 					}
 					_, missing, pathOK = expand(request.step.Path, s.vars)
 				}
+				step := request.step
+				step.Name = request.key.Method + " " + request.key.Pattern
 				predecessorUnsettled := false
 				for _, phase := range request.phases() {
+					var warmErr error
+					if phase == "warm" && coldErr == nil && !predecessorUnsettled && request.skip == "" && pathOK {
+						warmErr = r.warmSweepRequest(ctx, request, s, step, worker)
+					}
 					key := request.sampleKey(phase)
 					sample := SweepSample{Skip: request.skip, Shape: request.step.Name}
 					if request.skip == "" && !pathOK {
@@ -346,9 +352,9 @@ func (r *Runner) SweepRoutes(ctx context.Context, owner, portal Viewer, inventor
 						sample.Issue = "cold setup: " + coldErr.Error()
 					} else if predecessorUnsettled {
 						sample.Issue = "cold request did not settle"
+					} else if warmErr != nil {
+						sample.Issue = "warm-up: " + warmErr.Error()
 					} else if request.skip == "" && pathOK {
-						step := request.step
-						step.Name = request.key.Method + " " + request.key.Pattern
 						res := r.doAt(ctx, "sweep-"+phase, request.client, s, step, worker.Port)
 						sample.Status = res.Status
 						record, work, workErr := worker.Trace(res.Tag)
@@ -388,6 +394,29 @@ func (r *Runner) SweepRoutes(ctx context.Context, owner, portal Viewer, inventor
 	}
 	running.Wait()
 	return results, errors.Join(errs...)
+}
+
+// Replay the same method, viewer and parameters once after the cold sample
+// at each scale. Trace joins the handler and its publishers before the next
+// request starts. The warm-up cannot replace handles used by the sample.
+func (r *Runner) warmSweepRequest(ctx context.Context, request sweepRequest, s *session, step Step, worker SweepWorker) error {
+	step.Discover = nil
+	res := r.doAt(ctx, "sweep-warmup", request.client, s, step, worker.Port)
+	trace, _, err := worker.Trace(res.Tag)
+	switch {
+	case err != nil:
+		return err
+	case trace.Tag == "":
+		return fmt.Errorf("missing per-request database trace (HTTP %d)", res.Status)
+	case trace.Unsettled:
+		return errors.New("background work did not settle")
+	case trace.Method != request.key.Method || trace.Status != res.Status ||
+		!sweepRegistrationMatches(request.registration(res), trace.Registration):
+		return errors.New("warm-up reached a different handler")
+	case !res.outcome().success():
+		return fmt.Errorf("request failed (HTTP %d)", res.Status)
+	}
+	return nil
 }
 
 func addSweepConsoleRootAliases(inventory MatrixRoutes) MatrixRoutes {

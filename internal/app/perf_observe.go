@@ -108,6 +108,10 @@ func isMeasuredSweepTag(tag string) bool {
 	return strings.HasPrefix(tag, "sweep-cold|") || strings.HasPrefix(tag, "sweep-warm|")
 }
 
+func isSettledSweepTag(tag string) bool {
+	return isMeasuredSweepTag(tag) || strings.HasPrefix(tag, "sweep-setup|") || strings.HasPrefix(tag, "sweep-warmup|")
+}
+
 func (p *perfObserver) waitTraces() { p.pending.Wait() }
 
 func (p *perfObserver) close() {
@@ -210,8 +214,10 @@ func (p *perfObserver) wrap(surface string, next http.Handler) http.Handler {
 		var sweepWork lifecycle.Activity
 		if tag := r.Header.Get(PerfTagHeader); tag != "" {
 			ctx = context.WithValue(ctx, perfRequestTag{}, tag)
-			if sweepCollect && isMeasuredSweepTag(tag) {
+			if sweepCollect && isSettledSweepTag(tag) {
 				ctx = perftrace.WithBackgroundWork(ctx, &sweepWork)
+			}
+			if sweepCollect && isMeasuredSweepTag(tag) {
 				stats.TrackAllStatements()
 				stats.TrackOpenStatements()
 			} else if fileTrace && settleTrace != nil {
@@ -296,7 +302,7 @@ func (p *perfObserver) wrap(surface string, next http.Handler) http.Handler {
 		finish := func() {
 			tag := r.Header.Get(PerfTagHeader)
 			unsettled := false
-			if sweepSettle != nil && (isMeasuredSweepTag(tag) || strings.HasPrefix(tag, "sweep-setup|")) {
+			if sweepSettle != nil && isSettledSweepTag(tag) {
 				wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), perfSweepSettleTimeout)
 				defer cancel()
 				if idle := sweepWork.Idle(); idle != nil {

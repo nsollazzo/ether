@@ -877,8 +877,15 @@ func (s *Server) backgroundSignals() []<-chan struct{} {
 		guide = s.liveGuideDay.ready
 	}
 	s.liveGuideDay.mu.Unlock()
-	if c := s.homeCache(); c != nil {
-		return []<-chan struct{}{guide, c.activity.Idle()}
+	var discovery <-chan struct{}
+	s.liveDiscovery.mu.Lock()
+	if s.liveDiscovery.building {
+		discovery = s.liveDiscovery.ready
 	}
-	return []<-chan struct{}{guide}
+	s.liveDiscovery.mu.Unlock()
+	signals := []<-chan struct{}{guide, discovery}
+	if c := s.homeCache(); c != nil {
+		signals = append(signals, c.activity.Idle())
+	}
+	return signals
 }
