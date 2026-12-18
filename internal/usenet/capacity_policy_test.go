@@ -20,6 +20,7 @@ func TestProviderCapacityPolicy(t *testing.T) {
 			msg   string
 			limit bool
 			auth  bool
+			rate  bool
 		}{
 			{msg: "max number of simultaneous connections", limit: true},
 			{msg: "max number of simultaneous IP addresses reached", limit: true},
@@ -42,6 +43,22 @@ func TestProviderCapacityPolicy(t *testing.T) {
 			{msg: "Too many logins", limit: true},
 			{msg: "Too many users", limit: true},
 			{msg: "Too many clients", limit: true},
+			{msg: "Too many connections for this password", limit: true},
+			{msg: "Authentication failed: too many connections", limit: true},
+			{msg: "Authentication failed: connection limit (10) reached", limit: true},
+			{msg: "Authentication rejected: max connections exceeded", limit: true},
+			{msg: "Login failed: account already in use", limit: true},
+			{msg: "Simultaneous connections limit reached", limit: true},
+			{msg: "Max allowed connections reached", limit: true},
+			{msg: "Connection slots are full", limit: true},
+			{msg: "Already connected from another IP address", limit: true},
+			{msg: "Multiple IP addresses not allowed", limit: true},
+			{msg: "Connection rate limit: max 10 connections", limit: true},
+			{msg: "Connection rate limit exceeded", limit: true},
+			{msg: "Throttled: max 10 connections", limit: true},
+			{msg: "Too many login attempts, retry in 60 seconds", rate: true},
+			{msg: "Authentication failed: rate limit exceeded", auth: true},
+			{msg: "Rate limit exceeded for this credential", rate: true},
 			{msg: "Authentication failed", auth: true},
 			{msg: "Invalid username or password", auth: true},
 			{msg: "Authentication failed, closing connection", auth: true},
@@ -54,9 +71,12 @@ func TestProviderCapacityPolicy(t *testing.T) {
 				if isDialCapacityReply(err) != tc.limit {
 					t.Errorf("%v: wrong capacity classification", err)
 				}
-				wantAuth := tc.auth || !tc.limit && (code == 481 || code == 482)
+				wantAuth := tc.auth || !tc.limit && !tc.rate && (code == 481 || code == 482)
 				if errors.Is(err, ErrAuthFailed) != wantAuth {
 					t.Errorf("%v: wrong credential classification", err)
+				}
+				if tc.rate && !errors.Is(err, ErrServiceUnavailable) {
+					t.Errorf("%v: want a temporary service refusal", err)
 				}
 			}
 		}

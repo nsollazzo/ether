@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -73,16 +74,16 @@ func (e *ProtocolError) Error() string {
 func (e *ProtocolError) Unwrap() error {
 	if e.Code == 400 || e.Code == 481 || e.Code == 482 || e.Code == 502 {
 		switch msg := strings.ToLower(e.Msg); {
+		case isConnLimitMsg(msg):
+			return ErrConnectionLimit
 		case isAuthRejection(msg):
 			return ErrAuthFailed
 		case isRateLimitReply(msg):
 			return ErrServiceUnavailable
-		case isConnLimitMsg(msg):
-			return ErrConnectionLimit
 		}
 	}
 	switch e.Code {
-	// 451 is how some providers (Giganews) refuse an article that was taken
+	// 451 is how some providers refuse an article that was taken
 	// down: unavailable here, so another provider may still have it.
 	case 430, 423, 451:
 		return ErrNoSuchArticle
@@ -101,7 +102,9 @@ func (e *ProtocolError) Unwrap() error {
 func isAuthRejection(msg string) bool {
 	for _, hint := range []string{
 		"authentication failed", "authentication failure", "authentication denied", "authentication rejected",
-		"failed to authenticate", "password", "credential", "invalid user", "unknown user", "login failed",
+		"failed to authenticate", "invalid password", "wrong password", "bad password", "incorrect password",
+		"password rejected", "invalid credential", "bad credential", "incorrect credential",
+		"invalid user", "unknown user", "login failed",
 		"failed login", "failed sign-in",
 	} {
 		if strings.Contains(msg, hint) {
@@ -113,36 +116,37 @@ func isAuthRejection(msg string) bool {
 
 func isRateLimitReply(msg string) bool {
 	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "throttl") ||
-		strings.Contains(msg, "too many requests")
+		strings.Contains(msg, "too many requests") || strings.Contains(msg, "too many login attempts")
 }
+
+var (
+	capacityExclusion   = regexp.MustCompile(`\battempts?\b|\b(?:closing|per)\s+(?:the\s+)?connections?\b`)
+	connectionOrSession = regexp.MustCompile(`\b(?:connections?|sessions?)\b`)
+	capacityQualifier   = regexp.MustCompile(`\b(?:limits?|quota|simultaneous|concurrent|full|no more|exceeded|in use|too many|maximum|max)\b`)
+	ipCapacityQualifier = regexp.MustCompile(`\b(?:simultaneous|another|multiple|too many|limits?|max|maximum|sharing)\b`)
+)
 
 // isConnLimitMsg recognizes explicit account capacity wording across status codes.
 func isConnLimitMsg(msg string) bool {
+	if capacityExclusion.MatchString(msg) {
+		return false
+	}
 	if parseConnLimit(msg) > 0 {
 		return true
 	}
 	for _, hint := range []string{
 		"already logged in", "account in use", "account already in use", "user already in use",
 		"login in use", "too many logins", "too many users", "too many clients", "max logins",
-		"no connections available", "no free connection", "simultaneous ip address",
+		"no connections available", "no free connection",
 	} {
 		if strings.Contains(msg, hint) {
 			return true
 		}
 	}
-	if !strings.Contains(msg, "connection") && !strings.Contains(msg, "session") {
-		return false
+	if strings.Contains(msg, "ip address") && ipCapacityQualifier.MatchString(msg) {
+		return true
 	}
-	for _, hint := range []string{
-		"too many", "connection limit", "session limit", "max connections", "max sessions",
-		"max simultaneous", "max concurrent", "max number of", "maximum",
-		"exceeded", "in use", "slots full",
-	} {
-		if strings.Contains(msg, hint) {
-			return true
-		}
-	}
-	return false
+	return connectionOrSession.MatchString(msg) && capacityQualifier.MatchString(msg)
 }
 
 // isNetworkError reports I/O-level failures: the connection is unusable.
