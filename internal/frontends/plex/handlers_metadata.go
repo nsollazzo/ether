@@ -743,7 +743,10 @@ func (s *Server) handleMetadataBatch(ctx context.Context, w http.ResponseWriter,
 		if !ok {
 			continue
 		}
-		s.projectDetailBlocks(ctx, optionalCtx, pr, slot.title, &md, memo, includeChildren, includeOnDeck, includeRelated, includeExtras, extraTypes)
+		if includeRelated {
+			s.projectDetailRelated(ctx, optionalCtx, pr, slot.title, &md)
+		}
+		s.projectDetailBlocks(ctx, optionalCtx, pr, slot.title, &md, memo, includeChildren, includeOnDeck, includeExtras, extraTypes)
 		if includePrefs {
 			md.Preferences = s.itemTrackPreferences(ctx, pr, slot.title)
 		}
@@ -779,7 +782,12 @@ func (s *Server) detail(ctx context.Context, pr *Request, t *frontend.Title, chi
 		optionalCtx, cancel = context.WithDeadline(ctx, pr.metadataRenderUntil)
 		defer cancel()
 	}
-	s.projectDetailBlocks(ctx, optionalCtx, pr, t, &md, memo, children, onDeck, related, extras, extraTypes)
+	if related {
+		// Single-title shelves get their own local read allowance after the
+		// main metadata render. Batch detail still shares a lookup budget.
+		s.projectDetailRelated(ctx, ctx, pr, t, &md)
+	}
+	s.projectDetailBlocks(ctx, optionalCtx, pr, t, &md, memo, children, onDeck, extras, extraTypes)
 	if extras || related {
 		s.refreshDetailGUID(ctx, t, &md, extras)
 	}
@@ -869,15 +877,14 @@ func (s *Server) refreshDetailGUID(ctx context.Context, t *frontend.Title, md *m
 	}
 }
 
-func (s *Server) projectDetailBlocks(ctx, optionalCtx context.Context, pr *Request, t *frontend.Title, md *model.Metadata, memo showEpisodes, children, onDeck, related, extras bool, extraTypes string) {
-	// Admit missing TMDB lists before children and On Deck can spend this
-	// batch's optional read budget.
-	if related {
-		hubs := s.renderDetailRelated(ctx, optionalCtx, pr, t.Key, t, 12)
-		if s.recommender() != nil || len(hubs) > 0 {
-			md.Related = &model.Related{Hub: hubs}
-		}
+func (s *Server) projectDetailRelated(ctx, lookupCtx context.Context, pr *Request, t *frontend.Title, md *model.Metadata) {
+	hubs := s.renderDetailRelated(ctx, lookupCtx, pr, t.Key, t, 12)
+	if s.recommender() != nil || len(hubs) > 0 {
+		md.Related = &model.Related{Hub: hubs}
 	}
+}
+
+func (s *Server) projectDetailBlocks(ctx, optionalCtx context.Context, pr *Request, t *frontend.Title, md *model.Metadata, memo showEpisodes, children, onDeck, extras bool, extraTypes string) {
 	if memo == nil {
 		memo = showEpisodes{}
 	}

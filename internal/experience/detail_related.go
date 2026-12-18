@@ -2,6 +2,7 @@ package experience
 
 import (
 	"context"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 )
@@ -26,8 +27,11 @@ func (s DetailRelated) SourceVisible(ctx context.Context, viewer *core.User, key
 	return err == nil && s.Visibility.Visible(ctx, viewer, title)
 }
 func (s DetailRelated) Rows(ctx context.Context, viewer *core.User, key core.RatingKey, count int) ([]core.Hub, error) {
-	ctx, cancel := core.WithDetailEnrichment(ctx)
-	defer cancel()
+	if !core.DetailEnrichment(ctx) {
+		var cancel context.CancelFunc
+		ctx, cancel = core.WithDetailEnrichment(ctx)
+		defer cancel()
+	}
 	return s.rows(ctx, viewer, key, count)
 }
 
@@ -36,7 +40,15 @@ func (s DetailRelated) rows(ctx context.Context, viewer *core.User, key core.Rat
 		return nil, nil
 	}
 	ctx = core.WithCatalogViewer(ctx, viewer)
-	hubs, err := s.Source.Related(ctx, viewer, key, count)
+	// Keep a separate allowance for authorizing the rows the source did
+	// finish, even if its optional enrichment uses its entire allowance.
+	sourceCtx := ctx
+	cancel := func() {}
+	if deadline, ok := ctx.Deadline(); ok && core.DetailEnrichment(ctx) {
+		sourceCtx, cancel = context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/4))
+	}
+	hubs, err := s.Source.Related(sourceCtx, viewer, key, count)
+	cancel()
 	if ctx.Err() != nil {
 		return nil, nil
 	}
