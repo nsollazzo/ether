@@ -533,8 +533,9 @@ type HomeRevision struct {
 	MovieHubs, ShowHubs                      SectionHubRevision
 	ScopedSectionHubs, SectionUsesRules      bool
 	Viewer                                   string
-	// ViewerVisibility tracks viewer rules independently of watch state and
-	// personalization. Empty means the source only provides the Viewer stamp.
+	// ViewerVisibility tracks viewer rules and explicit list membership changes
+	// independently of watch state and ranking. Empty means the source only
+	// provides the Viewer stamp.
 	ViewerVisibility string
 	// AvailabilityRows tracks the evidence used by Newly Available Home rows.
 	AvailabilityRows string

@@ -535,13 +535,12 @@ type homeStamp struct {
 	safety           string
 	authorization    string
 	recommendations  uint64
-	sectionCatalogue uint64
 	kindSync         uint64
 	volatileKindSync bool
 }
 
 func (s homeStamp) matches(other homeStamp, pluginItems bool) bool {
-	return s.safety == other.safety && s.authorization == other.authorization && s.recommendations == other.recommendations && s.sectionCatalogue == other.sectionCatalogue && (s.volatileKindSync && other.volatileKindSync || !pluginItems || s.kindSync == other.kindSync)
+	return s.safety == other.safety && s.authorization == other.authorization && s.recommendations == other.recommendations && (s.volatileKindSync && other.volatileKindSync || !pluginItems || s.kindSync == other.kindSync)
 }
 
 // Call with the cache lock held.
@@ -588,6 +587,9 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 			sectionHard += fmt.Sprintf("|%d|%d", revisions.Visibility, revisions.Revocations)
 			soft += fmt.Sprintf("|%d|%d", revisions.Generation, revisions.Admissions)
 		}
+	} else if section {
+		// The unscoped catalogue generation includes visibility losses.
+		sectionHard = fmt.Sprintf("|catalog:%d", catalog)
 	}
 	// Hosts that only provide the combined layout revision cannot distinguish
 	// saved layout changes from generated row changes.
@@ -606,6 +608,10 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 		soft += fmt.Sprintf("|layout:%d", layout)
 		layout = 0
 	}
+	viewerVisibility := rev.ViewerVisibility
+	if viewerVisibility == "" {
+		viewerVisibility = viewer
+	}
 	if volatile && rev.ViewerVisibility != "" {
 		soft += "|" + rev.Viewer
 		viewer = rev.ViewerVisibility
@@ -622,15 +628,16 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 	if restricted {
 		hard += "|" + strconv.FormatInt(rev.Policy, 36)
 	}
+	var liveRevision string
 	if live, ok := s.svc().liveTV.(frontend.LiveHomeShelves); ok && s.liveTVEnabled() {
-		soft += "|" + live.LiveHomeRevision(ctx, pr.User)
+		liveRevision = live.LiveHomeRevision(ctx, pr.User)
 	}
 	hc := s.hubContext(pr, 0)
 	soft += "|" + hc.Daypart + "|" + strconv.FormatBool(hc.Weekend) + "|" + hc.Now.Format("2006-01-02T15")
 	// Keep rules, account access and library visibility in the safety stamp.
 	// Restricted viewers retain their stricter authorization revision.
-	visibility := fmt.Sprintf("%q|%q|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%t|%t|%s%s",
-		rev.ViewerVisibility, rev.AvailabilityRows, availability, savedLayout, config, libs, pins,
+	visibility := fmt.Sprintf("%q|%q|%q|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%t|%t|%s%s",
+		viewerVisibility, rev.AvailabilityRows, liveRevision, availability, savedLayout, config, libs, pins,
 		grants, accounts, safety, hidden, rev.Policy, restricted, pr.User.Delegated, userJSON, sectionHard)
 	if restricted {
 		visibility += "|" + hard
@@ -638,9 +645,6 @@ func (s *Server) homeResponseStamps(ctx context.Context, pr *Request, rev fronte
 	stamp := homeStamp{safety: visibility, authorization: hard, kindSync: kindSync, volatileKindSync: volatile}
 	if section {
 		stamp.recommendations = s.sectionRecommendationRevision(route, pr.User.ID)
-		if !rev.ScopedSectionHubs {
-			stamp.sectionCatalogue = catalog
-		}
 	}
 	return stamp, soft
 }

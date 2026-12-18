@@ -167,9 +167,14 @@ func (r ViewerRevision) Home() HomeRevision {
 		b = append(b, '.')
 	}
 	listing := string(strconv.AppendUint(b, m.PendingWatch, 36))
+	visibility := make([]byte, 0, 96)
+	for _, n := range []int64{m.Hidden, m.Playlists, m.Watchlist, m.Favorites, m.Exclusions, m.Rules} {
+		visibility = strconv.AppendInt(visibility, n, 36)
+		visibility = append(visibility, '.')
+	}
 	return HomeRevision{
 		Viewer:           listing + "." + strconv.FormatInt(r.Watch.Persisted, 36),
-		ViewerVisibility: strconv.FormatInt(m.Rules, 36),
+		ViewerVisibility: string(visibility),
 		Listing:          listing, Policy: r.Policy,
 	}
 }
