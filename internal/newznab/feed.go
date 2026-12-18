@@ -28,8 +28,6 @@ func (m *Manager) FeedSources() []core.ReleaseFeed {
 		if !cfg.Enabled {
 			continue
 		}
-		raw, _ := json.Marshal(cfg)
-		sum := sha256.Sum256(raw)
 		c.capsMu.Lock()
 		page := 0
 		caps := c.caps
@@ -52,7 +50,7 @@ func (m *Manager) FeedSources() []core.ReleaseFeed {
 			feedLimit = 0
 		}
 		f := core.ReleaseFeed{
-			ID: c.indexerID(), Name: c.Name(), Generation: hex.EncodeToString(sum[:]), Protocol: cfg.Protocol,
+			ID: indexerIDFor(cfg), Name: c.Name(), Generation: feedGeneration(cfg, movies, tv), Protocol: cfg.Protocol,
 			Categories: categories, MediaTypes: mediaTypes, Supported: hasRecentFeed(cfg) && caps.allowsMode("search") && !anime && len(categories) > 0,
 			DailyLimit: c.DailyAPILimit(), UnlimitedDailyLimit: cfg.UnlimitedDailyLimit,
 			PageMax: page, DailyFeedLimit: feedLimit,
@@ -64,6 +62,49 @@ func (m *Manager) FeedSources() []core.ReleaseFeed {
 		out = append(out, f)
 	}
 	return out
+}
+
+// feedGeneration fingerprints the configured result set and its release
+// metadata. Runtime caps and API path fallback can be rediscovered after a
+// restart or key rotation without changing the result set's identity.
+func feedGeneration(cfg config.Indexer, movies, tv []int) string {
+	endpoint := cfg.URL
+	kind := cfg.Kind
+	if !cfg.UsesBackend() {
+		if kind == "" {
+			kind = config.IndexerKindNewznab
+		}
+		if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
+			u.User = nil
+			q := u.Query()
+			q.Del("apikey")
+			u.RawQuery = q.Encode()
+			endpoint = u.String()
+		}
+	}
+	movies, tv = slices.Clone(movies), slices.Clone(tv)
+	slices.Sort(movies)
+	slices.Sort(tv)
+	identity := struct {
+		Endpoint, Kind, Protocol, Language string
+		Movies, TV                         []int
+		Definition, Plugin                 string
+		Settings                           map[string]string `json:",omitempty"`
+	}{
+		Endpoint: endpoint, Kind: kind, Protocol: cfg.Protocol, Language: cfg.Language,
+		Movies: slices.Compact(movies), TV: slices.Compact(tv),
+	}
+	switch kind {
+	case config.IndexerKindCardigann:
+		// A site's definition can use these settings for search filters,
+		// sorting or result parsing. Secret settings are credentials.
+		identity.Definition, identity.Settings = cfg.Definition, cfg.Settings
+	case config.IndexerKindAddon:
+		identity.Plugin = cfg.Plugin
+	}
+	raw, _ := json.Marshal(identity)
+	sum := sha256.Sum256(raw)
+	return core.ReleaseFeedGenerationPrefix + hex.EncodeToString(sum[:])
 }
 
 // Recent fetches one page, charging the same account-wide limits as Search.

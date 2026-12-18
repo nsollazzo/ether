@@ -208,6 +208,10 @@ func (r *BackgroundReceipt) TakeUnused() []func() {
 	return fns
 }
 
+// ReleaseFeedGenerationPrefix distinguishes result fingerprints from the
+// unversioned hashes of complete indexer configs stored by older versions.
+const ReleaseFeedGenerationPrefix = "results-v1:"
+
 // ReleaseFeed describes an indexer's recent-release discovery capability.
 type ReleaseFeed struct {
 	Categories []int       `json:"categories,omitempty"` // local filter when a feed ignores category queries

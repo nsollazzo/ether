@@ -3,6 +3,8 @@ package availability
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -161,10 +163,17 @@ func (s *Service) evaluateCarriedGates(ctx context.Context, input discoverySnaps
 			continue
 		}
 		f := feeds[source]
-		if source != "probe" && (f.ID == "" || !selected(input.availability.IndexerIDs, source)) {
-			// A removed, disabled or unselected source says nothing about
-			// the title: its evidence is missing, so the admission stays carried.
-			continue
+		if source != "probe" {
+			if f.ID == "" || !selected(input.availability.IndexerIDs, source) {
+				// A removed, disabled or unselected source provides no
+				// current evidence, so the admission stays carried.
+				continue
+			}
+			if len(generation) == sha256.Size*2 && strings.HasPrefix(f.Generation, core.ReleaseFeedGenerationPrefix) {
+				// A legacy whole-config hash cannot tell us whether the feed
+				// changed. Wait for evidence with a comparable fingerprint.
+				continue
+			}
 		}
 		seen[key] = true
 		if source != "probe" && f.Generation != generation {
