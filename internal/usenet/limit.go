@@ -260,57 +260,14 @@ func (p *pool) closingLocked(now time.Time) int {
 // connection limits, and general 400/502 service outages).
 func isTemporaryHedgeCapacityRefusal(err error, established int) bool {
 	return established > 0 && !isIPLimitErr(err) && statedConnLimit(err) == 0 &&
-		isHedgeCapacityReply(err)
-}
-
-func isHedgeCapacityReply(err error) bool {
-	if !errors.Is(err, ErrServiceUnavailable) || isDialOutageReply(err) {
-		return false
-	}
-	var pe *ProtocolError
-	if !errors.As(err, &pe) {
-		return errors.Is(err, ErrConnectionLimit)
-	}
-	msg := strings.ToLower(pe.Msg)
-	return strings.Contains(msg, "too many connections") ||
-		strings.Contains(msg, "too many sessions") ||
-		strings.Contains(msg, "connection limit") ||
-		strings.Contains(msg, "session limit") ||
-		strings.Contains(msg, "max connections") ||
-		strings.Contains(msg, "maximum number of connections") ||
-		strings.Contains(msg, "no free connection") ||
-		strings.Contains(msg, "connections in use")
-}
-
-func isDialOutageReply(err error) bool {
-	var pe *ProtocolError
-	if !errors.As(err, &pe) || (pe.Code != 400 && pe.Code != 502) {
-		return false
-	}
-	msg := strings.ToLower(pe.Msg)
-	return strings.Contains(msg, "maintenance") || strings.Contains(msg, "disabled") ||
-		strings.Contains(msg, "unavailable") || strings.Contains(msg, "shutting down") ||
-		strings.Contains(msg, "offline")
+		isDialCapacityReply(err)
 }
 
 // isDialCapacityReply requires a provider status reply. A transport failure
 // or a generic service refusal carries no evidence about account capacity.
 func isDialCapacityReply(err error) bool {
 	var pe *ProtocolError
-	if !errors.As(err, &pe) || isDialOutageReply(pe) {
-		return false
-	}
-	if pe.Code == 502 || isHedgeCapacityReply(pe) || statedConnLimit(pe) > 0 && errors.Is(pe, ErrServiceUnavailable) {
-		return true
-	}
-	if !errors.Is(pe, ErrConnectionLimit) {
-		return false
-	}
-	msg := strings.ToLower(pe.Msg)
-	return strings.Contains(msg, "already logged in") || strings.Contains(msg, "account in use") ||
-		((strings.Contains(msg, "connection") || strings.Contains(msg, "session")) &&
-			(strings.Contains(msg, "simultaneous") || strings.Contains(msg, "max") ||
-				strings.Contains(msg, "limit") || strings.Contains(msg, "too many")))
+	return errors.As(err, &pe) && errors.Is(pe, ErrConnectionLimit)
 }
 
 // noteCloseLocked is noteClose with p.mu held.

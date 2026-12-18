@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/core"
-	"github.com/braedonsaunders/ether/internal/sockerr"
 	"io"
 	"net"
 	"os"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/sockerr"
 )
 
 // Errors reported by the NNTP client and the fetcher. They are wrapped with
@@ -70,8 +71,15 @@ func (e *ProtocolError) Error() string {
 
 // Unwrap maps well-known codes to sentinel errors.
 func (e *ProtocolError) Unwrap() error {
-	if (e.Code == 400 || e.Code == 481 || e.Code == 482 || e.Code == 502) && isConnLimitMsg(e.Msg) {
-		return ErrConnectionLimit
+	if e.Code == 400 || e.Code == 481 || e.Code == 482 || e.Code == 502 {
+		switch msg := strings.ToLower(e.Msg); {
+		case isAuthRejection(msg):
+			return ErrAuthFailed
+		case isRateLimitReply(msg):
+			return ErrServiceUnavailable
+		case isConnLimitMsg(msg):
+			return ErrConnectionLimit
+		}
 	}
 	switch e.Code {
 	// 451 is how some providers (Giganews) refuse an article that was taken
@@ -90,13 +98,47 @@ func (e *ProtocolError) Unwrap() error {
 	return nil
 }
 
-// isConnLimitMsg spots providers that answer AUTHINFO with 481/482 when the
-// account is merely over its connection limit, which must not be treated as
-// bad credentials.
+func isAuthRejection(msg string) bool {
+	for _, hint := range []string{
+		"authentication failed", "authentication failure", "authentication denied", "authentication rejected",
+		"failed to authenticate", "password", "credential", "invalid user", "unknown user", "login failed",
+		"failed login", "failed sign-in",
+	} {
+		if strings.Contains(msg, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func isRateLimitReply(msg string) bool {
+	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "throttl") ||
+		strings.Contains(msg, "too many requests")
+}
+
+// isConnLimitMsg recognizes explicit account capacity wording across status codes.
 func isConnLimitMsg(msg string) bool {
-	m := strings.ToLower(msg)
-	for _, hint := range []string{"max", "simultaneous", "connection", "too many", "already logged in", "in use"} {
-		if strings.Contains(m, hint) {
+	if parseConnLimit(msg) > 0 {
+		return true
+	}
+	for _, hint := range []string{
+		"already logged in", "account in use", "account already in use", "user already in use",
+		"login in use", "too many logins", "too many users", "too many clients", "max logins",
+		"no connections available", "no free connection", "simultaneous ip address",
+	} {
+		if strings.Contains(msg, hint) {
+			return true
+		}
+	}
+	if !strings.Contains(msg, "connection") && !strings.Contains(msg, "session") {
+		return false
+	}
+	for _, hint := range []string{
+		"too many", "connection limit", "session limit", "max connections", "max sessions",
+		"max simultaneous", "max concurrent", "max number of", "maximum",
+		"exceeded", "in use", "slots full",
+	} {
+		if strings.Contains(msg, hint) {
 			return true
 		}
 	}

@@ -22,11 +22,13 @@ func (p *pool) recordAccountCooldown(err error) error {
 	if !errors.As(err, &reply) {
 		return nil
 	}
+	explicitRateLimit := isRateLimitReply(strings.ToLower(reply.Msg))
 	switch reply.Code {
 	case http.StatusTooManyRequests:
 	case 400, 481, 482, 502:
 		message := strings.ToLower(reply.Msg)
-		if !strings.Contains(message, "too many") && !strings.Contains(message, "rate limit") && !strings.Contains(message, "throttl") {
+		if errors.Is(reply, ErrAuthFailed) || errors.Is(reply, ErrConnectionLimit) ||
+			(!explicitRateLimit && !strings.Contains(message, "too many")) {
 			return nil
 		}
 	default:
@@ -44,7 +46,7 @@ func (p *pool) recordAccountCooldown(err error) error {
 			}
 			delay = max(time.Second, parsed)
 		}
-	} else if reply.Code != http.StatusTooManyRequests {
+	} else if reply.Code != http.StatusTooManyRequests && !explicitRateLimit {
 		return nil
 	}
 	name := providerLabel(p.cfg)
