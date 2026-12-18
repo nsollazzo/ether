@@ -3037,10 +3037,14 @@ func (s *Service) pluginLibraryCandidateRowsForTab(ctx context.Context, v *core.
 	const (
 		maxCandidates = 16
 		rowLimit      = 20
-		// Bound both the candidate count per row and the time across browses.
-		rowScanLimit = 5_000
-		browseBudget = 2 * time.Second
+		rowScanLimit  = 5_000
 	)
+	// Bound the time shared by the in-process scans in this row read.
+	fullHome := frontend.FullHomeBuild(ctx)
+	browseBudget := 2 * time.Second
+	if fullHome {
+		browseBudget = 6 * time.Second
+	}
 	s.queueOwnerLibraryOpen(ctx, v, lib)
 	tabID = strings.TrimSpace(tabID)
 	firstRecTabID := pluginFirstRecommendedTabID(p.Tabs)
@@ -3175,9 +3179,6 @@ func (s *Service) pluginLibraryCandidateRowsForTab(ctx context.Context, v *core.
 	}()
 	browseShelf := func(q frontend.ItemQuery) (core.Page, error) {
 		page, err := s.readPluginLibraryItems(ctx, v, lib, q, func() context.Context {
-			if frontend.FullHomeBuild(ctx) {
-				return ctx
-			}
 			if scanCtx == nil {
 				scanCtx, cancelScan = context.WithTimeout(ctx, browseBudget)
 			}
@@ -3191,7 +3192,7 @@ func (s *Service) pluginLibraryCandidateRowsForTab(ctx context.Context, v *core.
 		if err := ctx.Err(); err != nil {
 			return frontend.PluginShelfRows{}, declaredShelves, isDefaultTab, err
 		}
-		if len(rows) == 0 && budgetExpired {
+		if !fullHome && len(rows) == 0 && budgetExpired {
 			return frontend.PluginShelfRows{}, declaredShelves, isDefaultTab, fmt.Errorf("plugin shelf browse budget exhausted: %w", frontend.ErrNotAvailable)
 		}
 		if rows == nil {
