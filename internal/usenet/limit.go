@@ -39,8 +39,8 @@ import (
 //
 // Failed handshakes pace the next dial on this pool: refusals by a fixed
 // pause, other failures exponentially (until the circuit breaker takes
-// over). Dials are never limited in number and never paced before a failure,
-// so parallel cold connections keep first frame fast.
+// over). A bounded set of parallel handshakes keeps cold starts moving
+// without sending the whole pool through sign-in at once.
 //
 // The learned state lives in memory only. A fresh process relearns it with
 // a single refusal, while a persisted cap could strand capacity long after
@@ -103,13 +103,14 @@ type connLimit struct {
 	cap             int       // throttle at what the server carried; 0 = none
 	widenAt         time.Time // next one-connection step of cap
 	widenStep       time.Duration
-	refusedAt       int       // connections the server carried at the last refusal
-	probed          bool      // cap widened since the last refusal
-	dialing         int       // unfinished dial attempts (counted in pool.live)
-	dialPeak        int       // peak established sockets across the overlapping attempts
-	widenGeneration uint64    // advances whenever a success widens the cap
-	dialFails       int       // consecutive failed handshakes (not refusals)
-	dialAfter       time.Time // no new handshake starts before this
+	refusedAt       int           // connections the server carried at the last refusal
+	probed          bool          // cap widened since the last refusal
+	dialing         int           // unfinished dial attempts (counted in pool.live)
+	dialPeak        int           // peak established sockets across the overlapping attempts
+	widenGeneration uint64        // advances whenever a success widens the cap
+	dialFails       int           // consecutive failed handshakes (not refusals)
+	dialAfter       time.Time     // no new handshake starts before this
+	dialWake        chan struct{} // wakes waiters when a handshake finishes
 
 	// Teardown grace: sockets Ether closed within teardownGrace, each
 	// excusing at most two refusals (the redial and its retry), so constant
@@ -459,27 +460,10 @@ func (p *pool) heldLocked() {
 	}
 }
 
-// paceDial waits until a handshake may start on this pool. The circuit
-// breaker's half-open probe skips it (see dialNew): once the breaker has
-// tripped, its own backoff gates dials, and stacking both would only stretch
-// recovery. The breaker alone misses one case this covers: new dials failing
-// while command successes on existing connections keep resetting it.
-func (p *pool) paceDial(ctx context.Context) error {
-	p.mu.Lock()
-	wait := time.Until(p.limit.dialAfter)
-	p.mu.Unlock()
-	if wait <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-p.stop:
-		return ErrPoolClosed
+func (p *pool) signalDialLocked() {
+	if p.limit.dialWake != nil {
+		close(p.limit.dialWake)
+		p.limit.dialWake = nil
 	}
 }
 
@@ -491,6 +475,7 @@ func (p *pool) dialSucceeded() {
 	p.limit.dialing--
 	p.limit.dialFails = 0
 	p.limit.dialAfter = time.Time{}
+	p.signalDialLocked()
 	est := p.live - p.limit.dialing
 	p.limit.dialPeak = max(p.limit.dialPeak, est)
 	if p.limit.cap > 0 {

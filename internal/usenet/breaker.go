@@ -145,6 +145,23 @@ func (b *breaker) idleAllowed() error {
 func (b *breaker) allow() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.allowLocked()
+}
+
+// allowDial checks an earlier admission again after waiting in the pool.
+func (b *breaker) allowDial(probe uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.allowLocked(); err != nil {
+		return err
+	}
+	if b.connectFailures >= b.failThreshold && (probe == 0 || probe != b.networkProbe) {
+		return ErrProviderBackoff
+	}
+	return nil
+}
+
+func (b *breaker) allowLocked() error {
 	if b.now().Before(b.rateUntil) {
 		return b.accountCooldownLocked()
 	}
