@@ -8,6 +8,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/events"
+	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/telemetry"
 )
 
@@ -39,13 +40,13 @@ func (p *pool) wireEvents() {
 		if curState == StateOK {
 			p.log.Info("usenet: provider breaker state changed",
 				"state", curState,
-				"last_error", errText,
+				"outcome", logredact.ErrorKind(err),
 				"connect_failures", connectFailures,
 			)
 		} else {
 			p.log.Warn("usenet: provider breaker state changed",
 				"state", curState,
-				"last_error", errText,
+				"outcome", logredact.ErrorKind(err),
 				"connect_failures", connectFailures,
 			)
 		}

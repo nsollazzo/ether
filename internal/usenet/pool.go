@@ -189,7 +189,7 @@ func newPool(key string, cfg config.UsenetProvider, o *Options, log *slog.Logger
 		cfg:           cfg,
 		o:             o,
 		addrs:         newAddrPlan(cfg.Host, cfg.Port, cfg.TLS),
-		log:           log,
+		log:           log.With("provider", providerLabel(cfg)),
 		sem:           newPrioSem(size, prefetchSlots(size, o.PrefetchFraction)),
 		brk:           newBreaker(o.BackoffMin, o.BackoffMax, o.FailThreshold, time.Now),
 		statTrust:     newStatTrust(time.Now),
@@ -648,8 +648,7 @@ func (p *pool) dialConn(ctx context.Context, probe uint64, hedge, wakeIdle bool)
 			p.errs.Add(1)
 			d := p.brk.authFailureProbe(probe, err)
 			p.log.Error("usenet: provider rejected credentials; disabled until a login probe succeeds or its settings change", "outcome", logredact.ErrorKind(err), "retry_in", d)
-		case errors.Is(err, ErrServiceUnavailable) && !isDialOutageReply(err) &&
-			(!hedge || statedConnLimit(err) > 0 || isHedgeCapacityReply(err)) &&
+		case (!hedge || statedConnLimit(err) > 0 || isHedgeCapacityReply(err)) &&
 			p.refused(err, widenGeneration):
 			// The server is up and serving our other connections (the
 			// account is at its real connection limit, now learned), or it

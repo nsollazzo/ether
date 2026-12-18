@@ -14,7 +14,7 @@ import (
 )
 
 // Server-side connection limits are learned, never configured. A refusal
-// (400/502 greeting, or 481/482 naming connections) caps the pool:
+// (502 or an equivalent reply naming connection capacity) caps the pool:
 //
 //   - When the server states its limit N ("connection limit (N)", "max N
 //     connections"), the pool never runs above N minus one connection,
@@ -288,7 +288,28 @@ func isDialOutageReply(err error) bool {
 	}
 	msg := strings.ToLower(pe.Msg)
 	return strings.Contains(msg, "maintenance") || strings.Contains(msg, "disabled") ||
-		strings.Contains(msg, "unavailable") || strings.Contains(msg, "shutting down")
+		strings.Contains(msg, "unavailable") || strings.Contains(msg, "shutting down") ||
+		strings.Contains(msg, "offline")
+}
+
+// isDialCapacityReply requires a provider status reply. A transport failure
+// or a generic service refusal carries no evidence about account capacity.
+func isDialCapacityReply(err error) bool {
+	var pe *ProtocolError
+	if !errors.As(err, &pe) || isDialOutageReply(pe) {
+		return false
+	}
+	if pe.Code == 502 || isHedgeCapacityReply(pe) || statedConnLimit(pe) > 0 && errors.Is(pe, ErrServiceUnavailable) {
+		return true
+	}
+	if !errors.Is(pe, ErrConnectionLimit) {
+		return false
+	}
+	msg := strings.ToLower(pe.Msg)
+	return strings.Contains(msg, "already logged in") || strings.Contains(msg, "account in use") ||
+		((strings.Contains(msg, "connection") || strings.Contains(msg, "session")) &&
+			(strings.Contains(msg, "simultaneous") || strings.Contains(msg, "max") ||
+				strings.Contains(msg, "limit") || strings.Contains(msg, "too many")))
 }
 
 // noteCloseLocked is noteClose with p.mu held.
@@ -345,7 +366,7 @@ func (p *pool) hedgeRefused() {
 // limit. It reports whether the caller should wait for a slot and retry
 // rather than count the provider as failing.
 func (p *pool) refused(err error, widenGeneration uint64) bool {
-	if isIPLimitErr(err) {
+	if !isDialCapacityReply(err) || isIPLimitErr(err) {
 		return false
 	}
 	t := &p.o.limits
