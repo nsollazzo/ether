@@ -505,7 +505,7 @@ func perfGateNow() time.Time {
 	return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 }
 
-type perfRouteReplay func(context.Context, *App, Options, []perfharness.Viewer, string)
+type perfRouteReplay func(context.Context, *App, Options, routeSweepFixture)
 
 func configurePerfScale(t *testing.T, dir string, sweep bool, ports []int) {
 	t.Helper()
@@ -620,11 +620,14 @@ func runPerfScale(t *testing.T, name string, scale perfharness.Scale, quick bool
 	}
 	configurePerfScale(t, dir, sweep, ports)
 	var viewers []perfharness.Viewer
+	var fixture routeSweepFixture
+	sqliteArtifact := sweep && os.Getenv(routeSweepSQLiteFixturesEnv) != ""
 	var caps map[string]int
 	if restoredSweep {
 		viewers = openRouteSweepPGFixture(t, ctx, dir, name)
-	} else if fixtures := os.Getenv(routeSweepSQLiteFixturesEnv); sweep && fixtures != "" {
-		viewers = openRouteSweepSQLiteFixture(t, ctx, dir, name, fixtures)
+	} else if sqliteArtifact {
+		fixture = openRouteSweepSQLiteFixture(t, ctx, dir, name, os.Getenv(routeSweepSQLiteFixturesEnv))
+		viewers = fixture.Viewers
 	} else {
 		viewers, caps = seedPerfScale(t, ctx, dir, name, scale, sweep)
 		if pg := os.Getenv(PerfGatePGEnv); pg != "" {
@@ -675,6 +678,10 @@ func runPerfScale(t *testing.T, name string, scale perfharness.Scale, quick bool
 		t.Fatal(err)
 	}
 	defer a.Close()
+	if sqliteArtifact {
+		routeReplay[0](ctx, a, options, fixture)
+		return nil
+	}
 	if perfAppStarted != nil {
 		perfAppStarted(a)
 	}
@@ -708,7 +715,21 @@ func runPerfScale(t *testing.T, name string, scale perfharness.Scale, quick bool
 		}
 	}
 	if sweep {
-		routeReplay[0](ctx, a, options, viewers, trace)
+		if len(viewers) < 2 {
+			t.Fatal("route sweep requires an owner and a separate viewer")
+		}
+		mcpArgs, err := seedRouteSweepMCP(ctx, a, viewers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := seedRouteSweepApp(ctx, a, viewers[0], scale.SweepFactor); err != nil {
+			t.Fatal(err)
+		}
+		fixture = routeSweepFixture{Viewers: viewers, MCPArgs: mcpArgs}
+		if store.DialectOf(a.db) != store.Postgres {
+			sealRouteSweepSQLiteFixture(t, ctx, a, &fixture)
+		}
+		routeReplay[0](ctx, a, options, fixture)
 		return nil
 	}
 	// Background hidden-set publication under evidence churn: its rows

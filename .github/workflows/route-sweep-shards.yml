@@ -67,6 +67,7 @@ jobs:
           if [ "$BACKEND" = postgres ]; then
             printf 'ETHER_ROUTE_SWEEP_PG_FIXTURE_DIGEST=%s\n' "$FIXTURE_DIGEST" >> "$GITHUB_ENV"
           else
+            tar -xf sqlite-fixtures.tar
             printf 'ETHER_ROUTE_SWEEP_SQLITE_FIXTURE_DIGEST=%s\n' "$FIXTURE_DIGEST" >> "$GITHUB_ENV"
             printf 'ETHER_ROUTE_SWEEP_SQLITE_FIXTURES=%s\n' "$PWD" >> "$GITHUB_ENV"
           fi

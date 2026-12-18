@@ -89,8 +89,18 @@ func TestRouteScalingSweep(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		runPerfScale(t, "route_"+name, scale, false, func(ctx context.Context, initial *App, opts Options, viewers []perfharness.Viewer, _ string) {
-			results = replayScalingRoutes(t, ctx, initial, opts, viewers, scale, workerCount, shard, progress)
+		runPerfScale(t, "route_"+name, scale, false, func(ctx context.Context, initial *App, opts Options, fixture routeSweepFixture) {
+			if os.Getenv(routeSweepSQLiteFixturesEnv) == "" && fixture.PlannerDigest != "" {
+				// Match artifact replay: open fresh pools on the sealed fixture.
+				initial.Close()
+				var err error
+				initial, err = New(ctx, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer initial.Close()
+			}
+			results = replayScalingRoutes(t, ctx, initial, opts, fixture, workerCount, shard, progress)
 		})
 		return results
 	}
@@ -285,11 +295,9 @@ func checkRouteSweepFixture(ctx context.Context, db *sql.DB, scale perfharness.S
 // stuck worker; queue depth and slow fixture disks are not pass criteria.
 const routeSweepHangTimeout = perfSweepSettleTimeout
 
-func replayScalingRoutes(t *testing.T, ctx context.Context, initial *App, opts Options, viewers []perfharness.Viewer, scale perfharness.Scale, workerCount int, shard routeSweepShard, progress func(perfharness.SweepKey, perfharness.SweepSample)) perfharness.SweepResults {
+func replayScalingRoutes(t *testing.T, ctx context.Context, initial *App, opts Options, fixture routeSweepFixture, workerCount int, shard routeSweepShard, progress func(perfharness.SweepKey, perfharness.SweepSample)) perfharness.SweepResults {
 	t.Helper()
-	if len(viewers) < 2 {
-		t.Fatal("route sweep requires an owner and a separate viewer")
-	}
+	viewers := fixture.Viewers
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.Header.Get("X-Api-Key") == "route-sweep-arr" {
 			switch r.URL.Path {
@@ -307,14 +315,17 @@ func replayScalingRoutes(t *testing.T, ctx context.Context, initial *App, opts O
 		initial.Handler().ServeHTTP(w, r)
 	}))
 	defer server.Close()
+	// Bind the process-local fixture address after restoring the files.
+	if err := initial.cfg.Update(func(c *config.Config) error {
+		c.ArrIntegrations = append(c.ArrIntegrations, config.ArrIntegration{
+			ID: "route-sweep", Kind: "radarr", Name: "Fixture Radarr",
+			URL: server.URL + "/fixture-arr", APIKey: "route-sweep-arr",
+		})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	initial.frontends.start(ctx, server.Listener.Addr())
-	mcpArgs, err := seedRouteSweepMCP(ctx, initial, viewers, server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := seedRouteSweepApp(ctx, initial, viewers[0], scale.SweepFactor); err != nil {
-		t.Fatal(err)
-	}
 	port := server.Listener.Addr().(*net.TCPAddr).Port
 	runner := perfharness.NewRunner(port, true, viewers)
 	defer runner.Close()
@@ -347,7 +358,7 @@ func replayScalingRoutes(t *testing.T, ctx context.Context, initial *App, opts O
 		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
 			t.Fatal(err)
 		}
-		readTools = append(readTools, perfharness.SweepTool{Name: tool.Name, Schema: schema, FixtureArgs: mcpArgs[tool.Name]})
+		readTools = append(readTools, perfharness.SweepTool{Name: tool.Name, Schema: schema, FixtureArgs: fixture.MCPArgs[tool.Name]})
 	}
 	if len(readTools) == 0 {
 		t.Fatal("MCP read tool inventory is empty")
@@ -678,7 +689,7 @@ func drainRouteSweepDatabase(ctx context.Context, admin *sql.DB, name string) er
 	}
 }
 
-func seedRouteSweepMCP(ctx context.Context, a *App, viewers []perfharness.Viewer, fixtureURL string) (map[string]json.RawMessage, error) {
+func seedRouteSweepMCP(ctx context.Context, a *App, viewers []perfharness.Viewer) (map[string]json.RawMessage, error) {
 	var contactID int64
 	for _, viewer := range viewers {
 		if !viewer.Owner {
@@ -716,10 +727,6 @@ func seedRouteSweepMCP(ctx context.Context, a *App, viewers []perfharness.Viewer
 	}
 	if err := a.cfg.Update(func(c *config.Config) error {
 		c.SignInProviders = append(c.SignInProviders, config.SignInProvider{PluginID: directoryID})
-		c.ArrIntegrations = append(c.ArrIntegrations, config.ArrIntegration{
-			ID: "route-sweep", Kind: "radarr", Name: "Fixture Radarr",
-			URL: fixtureURL + "/fixture-arr", APIKey: "route-sweep-arr",
-		})
 		return nil
 	}); err != nil {
 		return nil, err
