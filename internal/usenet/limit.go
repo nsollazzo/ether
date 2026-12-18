@@ -14,7 +14,7 @@ import (
 )
 
 // Server-side connection limits are learned, never configured. A refusal
-// (502 or an equivalent reply naming connection capacity) caps the pool:
+// that identifies a connection-capacity limit caps the pool:
 //
 //   - When the server states its limit N ("connection limit (N)", "max N
 //     connections"), the pool never runs above N minus one connection,
@@ -108,7 +108,12 @@ type connLimit struct {
 	dialing         int           // unfinished dial attempts (counted in pool.live)
 	dialPeak        int           // peak established sockets across the overlapping attempts
 	widenGeneration uint64        // advances whenever a success widens the cap
-	dialFails       int           // consecutive failed handshakes (not refusals)
+	dialSequence    uint64        // incremented on every admission
+	failedThrough   uint64        // dials already covered by a backoff step
+	pausedThrough   uint64        // dials admitted before the latest pause
+	rampWidth       int           // recovery concurrency; zero uses the healthy maximum
+	liveDialWaiters int           // live checkouts competing for a handshake
+	dialFails       int           // consecutive failed handshake groups
 	dialAfter       time.Time     // no new handshake starts before this
 	dialWake        chan struct{} // wakes waiters when a handshake finishes
 
@@ -260,7 +265,7 @@ func (p *pool) closingLocked(now time.Time) int {
 // connection limits, and general 400/502 service outages).
 func isTemporaryHedgeCapacityRefusal(err error, established int) bool {
 	return established > 0 && !isIPLimitErr(err) && statedConnLimit(err) == 0 &&
-		isDialCapacityReply(err)
+		errors.Is(err, ErrConnectionLimit)
 }
 
 // isDialCapacityReply requires a provider status reply. A transport failure
@@ -310,12 +315,13 @@ func (p *pool) teardownLocked(now time.Time) bool {
 
 // hedgeRefused handles a capacity refusal on a speculative hedge dial. Unlike
 // primary dials, a hedge refusal never lowers the learned connection limit or
-// trips the breaker; it only pauses further hedge dials briefly.
+// trips the breaker. Pause the common ramp and give hedge dials extra time.
 func (p *pool) hedgeRefused() {
 	t := &p.o.limits
 	now := time.Now()
 	pause := max(t.refusalPause, t.teardownGrace)
 	p.mu.Lock()
+	p.pauseDialsLocked(now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
 	p.limit.hedgeDialAfter = later(p.limit.hedgeDialAfter, now.Add(limitJitter(pause, pause*2)))
 	p.mu.Unlock()
 }
@@ -333,7 +339,7 @@ func (p *pool) refused(err error, widenGeneration uint64) bool {
 	p.mu.Lock()
 	// An explicit ceiling remains authoritative during local socket teardown.
 	if stated == 0 && p.teardownLocked(t.teardownTime(now)) {
-		p.limit.dialAfter = later(p.limit.dialAfter, now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
+		p.pauseDialsLocked(now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
 		p.mu.Unlock()
 		p.teardownRefusals.Add(1)
 		if debuggate.Enabled(context.Background(), p.log) {
@@ -370,7 +376,7 @@ func (p *pool) refused(err error, widenGeneration uint64) bool {
 		l.cap = max(live, 1)
 		l.widenAt = now.Add(limitJitter(l.widenStep, t.widenMax))
 	}
-	p.limit.dialAfter = later(p.limit.dialAfter, now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
+	p.pauseDialsLocked(now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
 	configured := p.targetLocked()
 	p.mu.Unlock()
 	if n, changed := p.applySize(); changed {
@@ -426,12 +432,20 @@ func (p *pool) signalDialLocked() {
 
 // dialSucceeded records an established socket, clears handshake backoff,
 // and raises an unknown-limit cap if more sockets are now open simultaneously.
-func (p *pool) dialSucceeded() {
+func (p *pool) dialSucceeded(sequence uint64) {
 	resized := false
 	p.mu.Lock()
 	p.limit.dialing--
-	p.limit.dialFails = 0
-	p.limit.dialAfter = time.Time{}
+	if sequence > p.limit.pausedThrough {
+		p.limit.dialFails = 0
+		p.limit.dialAfter = time.Time{}
+		if p.limit.rampWidth > 0 {
+			p.limit.rampWidth++
+			if p.limit.rampWidth >= maxPoolHandshakes {
+				p.limit.rampWidth = 0
+			}
+		}
+	}
 	p.signalDialLocked()
 	est := p.live - p.limit.dialing
 	p.limit.dialPeak = max(p.limit.dialPeak, est)
@@ -455,18 +469,31 @@ func (p *pool) dialSucceeded() {
 	}
 }
 
-// dialFailed backs off the next handshake exponentially, with jitter.
-func (p *pool) dialFailed() {
+// pauseDialsLocked starts recovery with one handshake. Only handshakes
+// admitted after this pause can advance the ramp.
+func (p *pool) pauseDialsLocked(until time.Time) {
+	p.limit.pausedThrough = p.limit.dialSequence
+	p.limit.dialAfter = later(p.limit.dialAfter, until)
+	p.limit.rampWidth = 1
+}
+
+// dialFailed lets the first failure cover every overlapping admission.
+// Those attempts share one pacing step and one breaker failure.
+func (p *pool) dialFailed(sequence uint64) bool {
 	t := &p.o.limits
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if sequence <= p.limit.failedThrough {
+		return false
+	}
+	p.limit.failedThrough = p.limit.dialSequence
 	p.limit.dialFails++
 	d := t.backoffMin
 	for i := 1; i < p.limit.dialFails && d < t.backoffMax; i++ {
 		d = cappedDouble(d, t.backoffMin, t.backoffMax)
 	}
-	d += time.Duration(rand.Float64() * float64(d) / 8)
-	p.limit.dialAfter = later(p.limit.dialAfter, time.Now().Add(min(d, t.backoffMax)))
+	p.pauseDialsLocked(time.Now().Add(limitJitter(d, t.backoffMax)))
+	return true
 }
 
 func later(a, b time.Time) time.Time {

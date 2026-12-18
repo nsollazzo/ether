@@ -150,15 +150,21 @@ func (b *breaker) allow() error {
 
 // allowDial checks an earlier admission again after waiting in the pool.
 func (b *breaker) allowDial(probe uint64) error {
+	_, err := b.dialAdmission(probe)
+	return err
+}
+
+// dialAdmission snapshots the wake channel with the admission decision.
+func (b *breaker) dialAdmission(probe uint64) (<-chan struct{}, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.allowLocked(); err != nil {
-		return err
+		return b.changed, err
 	}
 	if b.connectFailures >= b.failThreshold && (probe == 0 || probe != b.networkProbe) {
-		return ErrProviderBackoff
+		return b.changed, ErrProviderBackoff
 	}
-	return nil
+	return b.changed, nil
 }
 
 func (b *breaker) allowLocked() error {
