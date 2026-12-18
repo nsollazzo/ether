@@ -1748,7 +1748,13 @@ func (c *Catalog) loadSeasonSet(ctx context.Context, showID int64, seasons []cor
 		joinedDiscovery, err := c.waitColdSeasonLoad(ctx, showID, joinDiscovery, run)
 		return cacheable, joinedDiscovery, err
 	}
-	return cacheable, false, run(ctx)
+	err = run(ctx)
+	if err != nil && !cold && !complete && len(have) > 0 && ctx.Err() == nil {
+		// Keep the mirrored episodes available while the missing season can
+		// still be retried on a later read.
+		return false, false, nil
+	}
+	return cacheable, false, err
 }
 
 // NextStoredEpisode is the next regular episode already in the catalogue.
