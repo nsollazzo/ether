@@ -18,13 +18,14 @@ const playCapsTTL = 7 * 24 * time.Hour
 const maxRememberedPlayCaps = 4096
 
 type rememberedPlayCaps struct {
-	encoderStartupRetry startupRetryFailure
-	failedVideo         map[string]startupVideoFailure
-	failureIdentity     string
-	changed             time.Time
-	caps                core.ClientCaps
-	at                  time.Time
-	stored              time.Time // when this declaration was last written to the database
+	encoderStartupRetry   startupRetryFailure
+	encoderStartupVersion string
+	failedVideo           map[string]startupVideoFailure
+	failureIdentity       string
+	changed               time.Time
+	caps                  core.ClientCaps
+	at                    time.Time
+	stored                time.Time // when this declaration was last written to the database
 }
 
 var _ frontend.DetailWarmer = (*Broker)(nil)
@@ -151,11 +152,13 @@ func (b *Broker) storePlayCaps(ctx context.Context, viewer int64, protocol front
 	}
 	if prev.failureIdentity != identity {
 		prev.failedVideo = nil
-		prev.encoderStartupRetry = startupRetryFailure{}
+		if prev.failureIdentity != "" || prev.encoderStartupVersion != caps.Version {
+			prev.encoderStartupRetry = startupRetryFailure{}
+		}
 		prev.changed = now
 	}
 	b.playCapsByDevice[key] = rememberedPlayCaps{caps: caps, at: now, stored: stored,
-		encoderStartupRetry: prev.encoderStartupRetry, failedVideo: prev.failedVideo, failureIdentity: identity, changed: prev.changed}
+		encoderStartupRetry: prev.encoderStartupRetry, encoderStartupVersion: prev.encoderStartupVersion, failedVideo: prev.failedVideo, failureIdentity: identity, changed: prev.changed}
 	b.mu.Unlock()
 	if write {
 		b.persistPlayCaps(ctx, key, caps, now)
@@ -185,7 +188,8 @@ func (b *Broker) rememberedPlayCaps(ctx context.Context, viewer int64, protocol 
 			b.mu.Unlock()
 			return copyRequest(frontend.PlanRequest{Caps: caps}).Caps, true
 		}
-		b.playCapsByDevice[key] = rememberedPlayCaps{caps: copyRequest(frontend.PlanRequest{Caps: caps}).Caps, at: at, stored: at}
+		cur.caps, cur.at, cur.stored = copyRequest(frontend.PlanRequest{Caps: caps}).Caps, at, at
+		b.playCapsByDevice[key] = cur
 	}
 	b.mu.Unlock()
 	return caps, true

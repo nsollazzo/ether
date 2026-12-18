@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,6 +122,64 @@ func TestPlexFireTVLoaderTransitionDoesNotRecordStartupFailure(t *testing.T) {
 	}
 }
 
+func TestStartupDeliveryDoesNotTeachShieldDecoderLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		firstMedia time.Duration
+		slowSource bool
+		failovers  int
+		superseded bool
+		explicit   bool
+		wantStored bool
+	}{
+		{name: "slow first segment despite client error", firstMedia: 4215 * time.Millisecond, explicit: true},
+		{name: "slow first segment followed by a stop", firstMedia: 4215 * time.Millisecond},
+		{name: "source slower than playback", firstMedia: time.Second, slowSource: true, explicit: true},
+		{name: "source failover", firstMedia: time.Second, failovers: 1, explicit: true},
+		{name: "superseded binding", firstMedia: time.Second, superseded: true},
+		{name: "stop before media"},
+		{name: "stall after timely media", firstMedia: time.Second, wantStored: true},
+		{name: "explicit decoder failure before media", explicit: true, wantStored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			ps := &core.PlaySession{
+				ID: "play", Key: core.MovieKey(7), StartedAt: now.Add(-14 * time.Second),
+				StartupDeliveryInterrupted: tc.slowSource, Failovers: tc.failovers,
+				Info: core.MediaInfo{Streams: []core.StreamInfo{{Type: "video", Codec: "hevc", Width: 3840, Height: 2160}}},
+			}
+			if tc.firstMedia > 0 {
+				ps.StartupMediaServed = true
+				ps.FirstStartupMediaAt = ps.StartedAt.Add(tc.firstMedia)
+			}
+			b := &Broker{
+				deps: BrokerDeps{Now: func() time.Time { return now },
+					Playback: &fakePlayback{sessions: map[string]*core.PlaySession{ps.ID: ps}}},
+				owners: NewPlaybackOwners(),
+			}
+			key := deviceKey{viewer: 7, protocol: "plex", device: "shield"}
+			binding := &brokerSession{
+				public: frontend.Session{ID: "session", Protocol: key.protocol, ViewerID: key.viewer, Device: core.Device{ID: key.device}, Item: ps.Key},
+				playID: ps.ID, playbackID: "original", clientID: "shield",
+				decision: core.Decision{Kind: core.DecisionRemux, VideoCopy: true},
+			}
+			b.owners.BindFor(binding.ownerSurface(), key.viewer, binding.clientID, ps.Key, binding.playbackID, ps.ID, true, now)
+			if tc.superseded {
+				b.owners.BindFor(binding.ownerSurface(), key.viewer, binding.clientID, ps.Key, "replacement", "other-play", true, now)
+			}
+			if tc.explicit {
+				b.notePlayerStartupVideoFailure(t.Context(), binding, false)
+			} else {
+				b.noteStartupVideoFailure(t.Context(), binding)
+			}
+			got := b.startupVideoFailuresForVersion(t.Context(), key, startupFailurePrefix(ps), "")
+			if (got["hevc"] == 2160) != tc.wantStored {
+				t.Fatalf("startup observations = %v, want HEVC 2160 stored = %v", got, tc.wantStored)
+			}
+		})
+	}
+}
+
 func TestStartupFailureLifetimeAndDeclaration(t *testing.T) {
 	for _, persistent := range []bool{false, true} {
 		name := "memory"
@@ -129,7 +189,8 @@ func TestStartupFailureLifetimeAndDeclaration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			now := time.Now()
-			deps := BrokerDeps{Now: func() time.Time { return now }}
+			var logs bytes.Buffer
+			deps := BrokerDeps{Now: func() time.Time { return now }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
 			if persistent {
 				deps.DB = store.OpenTest(t)
 			}
@@ -160,6 +221,23 @@ func TestStartupFailureLifetimeAndDeclaration(t *testing.T) {
 			now = now.Add(24*time.Hour + time.Second)
 			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, caps.Version); len(got) != 0 {
 				t.Fatalf("expired failure survived: %v", got)
+			}
+			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
+			now = now.Add(time.Second)
+			b.clearStartupVideoFailure(ctx, binding, prefix+startupAVCEncode, 720, now)
+			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, caps.Version); got[startupAVCEncode] != 1080 {
+				t.Fatalf("lower-quality success cleared the failure: %v", got)
+			}
+			b.clearStartupVideoFailure(ctx, binding, prefix+startupAVCEncode, 1080, now)
+			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, caps.Version); len(got) != 0 {
+				t.Fatalf("successful playback left failure: %v", got)
+			}
+			for message, want := range map[string]int{
+				"Startup video failure stored": 2, "Startup video failure expired": 1, "Startup video failure cleared": 1,
+			} {
+				if got := strings.Count(logs.String(), message); got != want {
+					t.Fatalf("log %q occurred %d times, want %d", message, got, want)
+				}
 			}
 			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
 			b.refreshStartupClientVersion(ctx, key.viewer, key.protocol, key.device, "8.5.13")
@@ -242,6 +320,9 @@ func TestVelaExplicitStartupFailures(t *testing.T) {
 				_, err := b.StartStream(ctx, access, session.ID, frontend.StreamRequest{Format: frontend.StreamHLS, StartupRetry: true})
 				if tc.bytes == 0 && !errors.Is(err, core.ErrNotAvailable) {
 					t.Fatalf("retry without delivery returned %v", err)
+				}
+				if tc.bytes > 0 && err != nil {
+					t.Fatalf("retry after headers returned %v", err)
 				}
 			} else if err := b.Report(ctx, access, session.ID, frontend.Timeline{State: "buffering", DecoderError: true}); err != nil {
 				t.Fatal(err)

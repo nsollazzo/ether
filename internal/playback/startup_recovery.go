@@ -36,6 +36,7 @@ func (m *Manager) checkStartupStarvation(s *session, g *generation, b core.Recov
 	}
 	if s.startupDeadline.IsZero() && blocked >= startupStallEvidence {
 		s.startupDeadline = now.Add(startupStallDeadline - blocked)
+		s.startupDeliveryInterrupted = true
 	}
 	armed := !s.startupDeadline.IsZero()
 	if !armed || now.Before(s.startupDeadline) || s.startupRecovering {
