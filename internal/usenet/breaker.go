@@ -69,6 +69,7 @@ type breaker struct {
 	commandFailures     int
 	commandUntil        time.Time
 	rateUntil           time.Time
+	dialRateUntil       time.Time
 	rateRecovered       time.Time
 	onThrottleRecovered func(time.Time)
 	rateName            string
@@ -130,7 +131,7 @@ func (b *breaker) idleAllowed() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.now().Before(b.rateUntil) {
-		return b.accountCooldownLocked()
+		return b.accountCooldownLocked(b.rateUntil)
 	}
 	if b.authErr != nil {
 		return fmt.Errorf("%w: %v", ErrProviderDisabled, b.authErr)
@@ -168,8 +169,8 @@ func (b *breaker) dialAdmission(probe uint64) (<-chan struct{}, error) {
 }
 
 func (b *breaker) allowLocked() error {
-	if b.now().Before(b.rateUntil) {
-		return b.accountCooldownLocked()
+	if until := later(b.rateUntil, b.dialRateUntil); b.now().Before(until) {
+		return b.accountCooldownLocked(until)
 	}
 	if b.authErr != nil {
 		return fmt.Errorf("%w: %v", ErrProviderDisabled, b.authErr)
@@ -189,8 +190,8 @@ func (b *breaker) allowLocked() error {
 func (b *breaker) admit() (uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.now().Before(b.rateUntil) {
-		return 0, b.accountCooldownLocked()
+	if until := later(b.rateUntil, b.dialRateUntil); b.now().Before(until) {
+		return 0, b.accountCooldownLocked(until)
 	}
 	if b.authErr != nil {
 		return 0, fmt.Errorf("%w: %v", ErrProviderDisabled, b.authErr)
@@ -306,7 +307,7 @@ func (b *breaker) bodyOK(probeID uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
-	if !b.rateUntil.IsZero() && !now.Before(b.rateUntil) && b.rateUntil.After(b.rateRecovered) {
+	if until := later(b.rateUntil, b.dialRateUntil); !now.Before(until) && until.After(b.rateRecovered) {
 		b.rateRecovered = now
 		recoveredAt = now
 	}
@@ -597,14 +598,7 @@ func (b *breaker) state() (state string, until time.Time, lastErr error, lastAt 
 }
 
 func (b *breaker) blockedUntil() time.Time {
-	until := b.connectUntil
-	if b.rateUntil.After(until) {
-		until = b.rateUntil
-	}
-	if b.commandUntil.After(until) {
-		until = b.commandUntil
-	}
-	return until
+	return later(later(b.connectUntil, b.commandUntil), later(b.rateUntil, b.dialRateUntil))
 }
 
 // signalLocked wakes requests whose last usable provider is recovering.
@@ -641,8 +635,8 @@ func (b *breaker) backoffWait(hasIdle bool) (ready, disabled, hasTimer bool, wai
 	if hasIdle {
 		return true, false, false, 0, nil
 	}
-	if now.Before(b.connectUntil) {
-		return false, false, true, b.connectUntil.Sub(now), b.changed
+	if until := later(b.connectUntil, b.dialRateUntil); now.Before(until) {
+		return false, false, true, until.Sub(now), b.changed
 	}
 	if b.networkProbe != 0 {
 		return false, false, false, 0, b.changed

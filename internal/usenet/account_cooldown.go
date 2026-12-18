@@ -17,18 +17,17 @@ const maxAccountCooldown = 24 * time.Hour
 
 var retryDelayPattern = regexp.MustCompile(`(?i)\bretry(?:-after\s*:\s*|\s+(?:after|in)\s+)([0-9]+)(?:\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?))?\b`)
 
-func (p *pool) recordAccountCooldown(err error) error {
+func (p *pool) recordAccountCooldown(err error, dialOnly bool) error {
 	var reply *ProtocolError
 	if !errors.As(err, &reply) {
 		return nil
 	}
-	explicitRateLimit := isRateLimitReply(strings.ToLower(reply.Msg))
+	message := strings.ToLower(reply.Msg)
 	switch reply.Code {
 	case http.StatusTooManyRequests:
 	case 400, 481, 482, 502:
-		message := strings.ToLower(reply.Msg)
 		if errors.Is(reply, ErrAuthFailed) || errors.Is(reply, ErrConnectionLimit) ||
-			(!explicitRateLimit && !strings.Contains(message, "too many")) {
+			(!isRateLimitReply(message) && !strings.Contains(message, "too many")) {
 			return nil
 		}
 	default:
@@ -46,11 +45,11 @@ func (p *pool) recordAccountCooldown(err error) error {
 			}
 			delay = max(time.Second, parsed)
 		}
-	} else if reply.Code != http.StatusTooManyRequests && !explicitRateLimit {
+	} else if reply.Code != http.StatusTooManyRequests {
 		return nil
 	}
 	name := providerLabel(p.cfg)
-	cooldown, started := p.brk.pauseAccount(name, now.Add(delay))
+	cooldown, started := p.brk.pauseAccount(name, now.Add(delay), dialOnly)
 	if started {
 		p.log.Warn("Usenet account asked Ether to slow down", "retry_at", cooldown.Until)
 		if p.o != nil && p.o.Events != nil {
@@ -63,15 +62,20 @@ func (p *pool) recordAccountCooldown(err error) error {
 	return cooldown
 }
 
-func (b *breaker) pauseAccount(name string, until time.Time) (*core.SourceCooldownError, bool) {
+func (b *breaker) pauseAccount(name string, until time.Time, dialOnly bool) (*core.SourceCooldownError, bool) {
 	b.mu.Lock()
-	started := !b.now().Before(b.rateUntil)
-	if until.After(b.rateUntil) {
-		b.rateUntil = until
+	window := &b.rateUntil
+	if dialOnly {
+		window = &b.dialRateUntil
+	}
+	started := !b.now().Before(*window)
+	// A batch of already admitted dials can all receive the same refusal.
+	if (started || !dialOnly) && until.After(*window) {
+		*window = until
 		b.rateName = name
 		b.signalLocked()
 	}
-	cooldown := b.accountCooldownLocked()
+	cooldown := b.accountCooldownLocked(*window)
 	b.mu.Unlock()
 	if started && b.onChange != nil {
 		b.onChange()
@@ -83,13 +87,13 @@ func (b *breaker) accountCooldown() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.now().Before(b.rateUntil) {
-		return b.accountCooldownLocked()
+		return b.accountCooldownLocked(b.rateUntil)
 	}
 	return nil
 }
 
-func (b *breaker) accountCooldownLocked() *core.SourceCooldownError {
-	return &core.SourceCooldownError{Account: b.rateName, Until: b.rateUntil, Cause: ErrProviderBackoff}
+func (b *breaker) accountCooldownLocked(until time.Time) *core.SourceCooldownError {
+	return &core.SourceCooldownError{Account: b.rateName, Until: until, Cause: ErrProviderBackoff}
 }
 
 func (p *pool) reportThrottleImpact(ctx context.Context, err error) {

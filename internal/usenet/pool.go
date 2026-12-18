@@ -683,13 +683,14 @@ func (p *pool) dialConn(ctx context.Context, probe uint64, hedge, wakeIdle bool,
 	if err != nil {
 		// Keep this dial in the wave until its refusal is accounted for.
 		defer p.releaseFailedDial()
-		if refusal := p.recordAccountCooldown(err); refusal != nil {
+		if cause := ctxErr(ctx); cause != nil {
+			return nil, cause
+		}
+		if refusal := p.recordAccountCooldown(err, true); refusal != nil {
 			p.pauseDialsForRefusal()
 			return nil, refusal
 		}
 		switch {
-		case ctxErr(ctx) != nil:
-			return nil, ctxErr(ctx)
 		case hedge && socketAdmissionError(err):
 			return nil, errHedgeDialSkipped
 		case socketAdmissionError(err):
@@ -1026,7 +1027,7 @@ func (p *pool) firstCommand(ctx context.Context, c *Conn) error {
 	cctx, cancel := context.WithTimeout(ctx, p.o.CommandTimeout)
 	defer cancel()
 	_, err := c.Date(cctx)
-	if refusal := p.recordAccountCooldown(err); refusal != nil {
+	if refusal := p.recordAccountCooldown(err, false); refusal != nil {
 		return refusal
 	}
 	var pe *ProtocolError
@@ -1627,7 +1628,7 @@ func (p *pool) warmLocked(ctx context.Context, n int, opportunistic bool) error 
 func (p *pool) commandFailed(c *Conn, err error, reused bool, ctx context.Context) error {
 	probe := c.recoveryProbe
 	if probe != 0 {
-		if refusal := p.recordAccountCooldown(err); refusal != nil {
+		if refusal := p.recordAccountCooldown(err, false); refusal != nil {
 			p.reportThrottleImpact(ctx, refusal)
 			_ = c.Close()
 			p.brk.releaseProbe(probe)
@@ -1656,7 +1657,7 @@ func (p *pool) commandFailed(c *Conn, err error, reused bool, ctx context.Contex
 
 // failed classifies and records an error from a request on this pool.
 func (p *pool) failed(err error, reused bool, ctx context.Context) error {
-	if refusal := p.recordAccountCooldown(err); refusal != nil {
+	if refusal := p.recordAccountCooldown(err, false); refusal != nil {
 		p.reportThrottleImpact(ctx, refusal)
 		return refusal
 	}

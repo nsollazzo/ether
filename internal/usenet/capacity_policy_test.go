@@ -3,6 +3,7 @@ package usenet
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -210,4 +211,44 @@ func TestProviderCapacityPolicy(t *testing.T) {
 	t.Run("unknown limit recovery", TestUnknownLimitWidensOnePerInterval)
 	t.Run("repeated capacity refusals back off", TestRefusedWidenBacksOffExponentially)
 	t.Run("credential retry cadence", TestBreakerAuthBackoffDoublesToCap)
+}
+
+func TestDialRateLimitPreservesEstablishedSockets(t *testing.T) {
+	now := time.Now()
+	p := &pool{log: slog.Default(), brk: newBreaker(time.Second, time.Minute, 3, func() time.Time { return now })}
+	for _, reply := range []*ProtocolError{
+		{Code: 502, Msg: "Rate limit exceeded"},
+		{Code: 502, Msg: "Throttled: max 10 connections, retry in 60 seconds"},
+		{Code: 481, Msg: "Authentication failed, too many login attempts, retry in 60 seconds"},
+	} {
+		if err := p.recordAccountCooldown(reply, true); err != nil {
+			t.Errorf("%v unexpectedly requested a cooldown: %v", reply, err)
+		}
+	}
+
+	reply := &ProtocolError{Code: 481, Msg: "Too many login attempts, retry in 60 seconds"}
+	until := now.Add(time.Minute)
+	if got := core.SourceRetryAt(p.recordAccountCooldown(reply, true)); !got.Equal(until) {
+		t.Fatalf("dial cooldown until %v, want %v", got, until)
+	}
+	now = now.Add(time.Second)
+	if got := core.SourceRetryAt(p.recordAccountCooldown(reply, true)); !got.Equal(until) {
+		t.Errorf("overlapping refusal extended the cooldown to %v", got)
+	}
+	if err := p.brk.idleAllowed(); err != nil {
+		t.Errorf("established socket was blocked: %v", err)
+	}
+	if err := p.brk.accountCooldown(); err != nil {
+		t.Errorf("account was blocked: %v", err)
+	}
+	if ready, _, _, _, _ := p.brk.backoffWait(true); !ready {
+		t.Error("idle socket was unavailable during a dial cooldown")
+	}
+	if _, err := p.brk.admit(); !core.SourceRetryAt(err).Equal(until) {
+		t.Errorf("dial cooldown was not enforced: %v", err)
+	}
+	now = until
+	if _, err := p.brk.admit(); err != nil {
+		t.Errorf("dial still blocked after cooldown: %v", err)
+	}
 }
