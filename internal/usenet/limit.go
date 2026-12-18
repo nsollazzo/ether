@@ -113,6 +113,7 @@ type connLimit struct {
 	pausedThrough   uint64        // dials admitted before the latest pause
 	rampWidth       int           // recovery concurrency; zero uses the healthy maximum
 	liveDialWaiters int           // live checkouts competing for a handshake
+	emptyRefusals   int           // consecutive capacity refusals without an established socket
 	dialFails       int           // consecutive failed handshake groups
 	dialAfter       time.Time     // no new handshake starts before this
 	dialWake        chan struct{} // wakes waiters when a handshake finishes
@@ -327,11 +328,11 @@ func (p *pool) hedgeRefused() {
 }
 
 // refused handles a dial the server turned away as over its connection
-// limit. It reports whether the caller should wait for a slot and retry
-// rather than count the provider as failing.
-func (p *pool) refused(err error, widenGeneration uint64) bool {
+// limit. It reports whether to retry and how many consecutive, unexcused
+// capacity refusals the pool has received with no established sockets.
+func (p *pool) refused(err error, widenGeneration uint64) (retry bool, emptyRefusals int) {
 	if !isDialCapacityReply(err) || isIPLimitErr(err) {
-		return false
+		return false, 0
 	}
 	t := &p.o.limits
 	now := time.Now()
@@ -345,10 +346,17 @@ func (p *pool) refused(err error, widenGeneration uint64) bool {
 		if debuggate.Enabled(context.Background(), p.log) {
 			p.log.Debug("usenet: connection refused while the server tears down a closed one; retrying", "outcome", logredact.ErrorKind(err))
 		}
-		return true
+		return true, 0
 	}
 	p.limitRefusals.Add(1)
 	l := &p.limit
+	if p.live == l.dialing {
+		l.emptyRefusals++
+	} else {
+		l.emptyRefusals = 0
+	}
+	emptyRefusals = l.emptyRefusals
+	before := p.effectiveLocked()
 	live := l.dialPeak
 	if stated > 0 {
 		c := limitCeiling(stated)
@@ -377,6 +385,9 @@ func (p *pool) refused(err error, widenGeneration uint64) bool {
 		l.widenAt = now.Add(limitJitter(l.widenStep, t.widenMax))
 	}
 	p.pauseDialsLocked(now.Add(limitJitter(t.refusalPause, t.refusalPause*2)))
+	if p.effectiveLocked() > before {
+		p.signalCloseLocked()
+	}
 	configured := p.targetLocked()
 	p.mu.Unlock()
 	if n, changed := p.applySize(); changed {
@@ -386,7 +397,7 @@ func (p *pool) refused(err error, widenGeneration uint64) bool {
 	// A capacity response proves the account is full even when every usable
 	// socket is still completing its handshake. Scheduling those completions
 	// must not turn the same response into a provider/credential failure.
-	return live > 0 || errors.Is(err, ErrConnectionLimit) || stated > 0
+	return true, emptyRefusals
 }
 
 // widenLocked steps an unknown-limit cap up by one after a success, at most
@@ -399,6 +410,7 @@ func (p *pool) widenLocked(now time.Time) bool {
 	if p.limit.widenStep == 0 {
 		p.limit.widenStep = p.o.limits.widen
 	}
+	before := p.effectiveLocked()
 	p.limit.cap++
 	p.limit.widenGeneration++
 	p.limit.probed = true
@@ -409,6 +421,9 @@ func (p *pool) widenLocked(now time.Time) bool {
 	}
 	if p.limit.cap >= top {
 		p.limit.cap = 0
+	}
+	if p.effectiveLocked() > before {
+		p.signalCloseLocked()
 	}
 	return true
 }
@@ -436,6 +451,7 @@ func (p *pool) dialSucceeded(sequence uint64) {
 	resized := false
 	p.mu.Lock()
 	p.limit.dialing--
+	p.limit.emptyRefusals = 0
 	if sequence > p.limit.pausedThrough {
 		p.limit.dialFails = 0
 		p.limit.dialAfter = time.Time{}
@@ -451,6 +467,7 @@ func (p *pool) dialSucceeded(sequence uint64) {
 	p.limit.dialPeak = max(p.limit.dialPeak, est)
 	if p.limit.cap > 0 {
 		if est > p.limit.cap {
+			before := p.effectiveLocked()
 			top := p.targetLocked()
 			if c := p.limit.ceiling; c > 0 {
 				top = min(top, c)
@@ -459,6 +476,9 @@ func (p *pool) dialSucceeded(sequence uint64) {
 				p.limit.cap = 0
 			} else {
 				p.limit.cap = est
+			}
+			if p.effectiveLocked() > before {
+				p.signalCloseLocked()
 			}
 			resized = true
 		}
@@ -483,6 +503,7 @@ func (p *pool) dialFailed(sequence uint64) bool {
 	t := &p.o.limits
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.limit.emptyRefusals = 0
 	if sequence <= p.limit.failedThrough {
 		return false
 	}

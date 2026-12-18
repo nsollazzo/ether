@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,6 +65,7 @@ func TestProviderCapacityPolicy(t *testing.T) {
 			{msg: "Invalid username or password", auth: true},
 			{msg: "Authentication failed, closing connection", auth: true},
 			{msg: "Authentication failed: max 3 attempts per connection", auth: true},
+			{msg: "Max 3 attempts per connection"},
 			{msg: "Too many failed login attempts", auth: true},
 			{msg: "Authentication commands issued out of sequence"},
 		} {
@@ -250,5 +252,68 @@ func TestDialRateLimitPreservesEstablishedSockets(t *testing.T) {
 	now = until
 	if _, err := p.brk.admit(); err != nil {
 		t.Errorf("dial still blocked after cooldown: %v", err)
+	}
+}
+
+func TestStatedLimitBackoffAcrossConcurrentCheckouts(t *testing.T) {
+	s := nntptest.Start(t, nntptest.Options{Username: "user", Password: "pass"})
+	var refusals atomic.Int32
+	s.SetFault(func(cmd, arg string) nntptest.Fault {
+		if cmd == "AUTHINFO" && arg == "PASS pass" {
+			refusals.Add(1)
+			return nntptest.Fault{Code: 481, Text: "Authentication failed: connection limit (10) reached"}
+		}
+		return nntptest.Fault{}
+	})
+	f := newFetcher(t, []config.UsenetProvider{s.Provider("p", 10)}, Options{
+		MinIdle: -1, BackoffMin: time.Minute, BackoffMax: time.Minute,
+		limits: limitTiming{refusalPause: time.Millisecond},
+	})
+	p := poolFor(t, f, "p")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := make(chan struct{})
+	results := make(chan error, 3)
+	for range cap(results) {
+		go func() {
+			<-start
+			// Each caller dials once, so no individual retry counter can trip backoff.
+			if err := p.sem.Acquire(ctx, core.PriorityLive); err != nil {
+				results <- err
+				return
+			}
+			defer p.sem.Release(core.PriorityLive)
+			_, err := p.dialConn(ctx, 0, false, false, core.PriorityLive)
+			results <- err
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		if err := <-results; !errors.Is(err, errAtLimit) {
+			t.Errorf("dial error = %v, want a capacity refusal", err)
+		}
+	}
+	st := p.stats()
+	if refusals.Load() != 3 || st.State != StateBackoff || st.MaxConnections != 9 || st.LiveConnections != 0 {
+		t.Fatalf("after %d refusals, want backoff with a learned cap of 9 and no sockets: %+v", refusals.Load(), st)
+	}
+}
+
+func TestGrowingShareWakesCloseWaiters(t *testing.T) {
+	p := newPool("p", config.UsenetProvider{Connections: 4}, &Options{}, slog.Default(), 0, nil)
+	t.Cleanup(p.cancel)
+	p.setShare(1)
+	wait := make(chan struct{})
+	p.mu.Lock()
+	p.limit.closeWake = wait
+	p.mu.Unlock()
+
+	if !p.setShare(2) {
+		t.Fatal("share did not grow")
+	}
+	select {
+	case <-wait:
+	default:
+		t.Fatal("share grew without waking close waiters")
 	}
 }

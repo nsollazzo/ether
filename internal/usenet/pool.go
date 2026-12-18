@@ -391,10 +391,7 @@ func (p *pool) getFor(ctx context.Context, prio core.Priority, body bool, yield 
 			p.sem.donePrefetchBody(yield)
 		}
 		p.sem.Release(prio)
-		if !errors.Is(err, errAtLimit) || try >= 3 {
-			if errors.Is(err, errAtLimit) {
-				p.limitUnusable(err, 0)
-			}
+		if !errors.Is(err, errAtLimit) || try >= 3 || p.brk.allow() != nil {
 			return nil, err
 		}
 		// The pool just shrank to what the server allows, or the server is
@@ -447,8 +444,7 @@ func (p *pool) checkout(ctx context.Context, prio core.Priority) (*Conn, bool, e
 var errAtLimit = errors.New("usenet: provider connection limit reached")
 
 type atLimitError struct {
-	err      error
-	sequence uint64
+	err error
 }
 
 func (e atLimitError) Error() string        { return fmt.Sprintf("%v: %v", errAtLimit, e.err) }
@@ -459,15 +455,14 @@ func (e atLimitError) Is(target error) bool { return target == errAtLimit }
 // established connections at all (for example, another client holds every slot
 // on the account), so health reflects that the provider cannot serve traffic.
 func (p *pool) limitUnusable(err error, probe uint64) {
-	var al atLimitError
-	if !errors.As(err, &al) || p.establishedCount() > 0 || !p.dialFailed(al.sequence) {
+	if p.establishedCount() > 0 {
 		return
 	}
 	p.errs.Add(1)
-	if d := p.brk.connLimitFailure(probe, al.err); d > 0 {
-		p.log.Warn("usenet: connect failed; backing off", "outcome", logredact.ErrorKind(al.err), "backoff", d)
+	if d := p.brk.connLimitFailure(probe, err); d > 0 {
+		p.log.Warn("usenet: connect failed; backing off", "outcome", logredact.ErrorKind(err), "backoff", d)
 	} else {
-		p.log.Warn("usenet: connect failed", "outcome", logredact.ErrorKind(al.err))
+		p.log.Warn("usenet: connect failed", "outcome", logredact.ErrorKind(err))
 	}
 }
 
@@ -527,7 +522,8 @@ func (p *pool) takeIdle() (*Conn, error) {
 
 // dialNew dials, negotiates TLS and authenticates one fresh connection,
 // accounting it in live. The caller must hold a semaphore slot. probe marks
-// the circuit breaker's half-open recovery dial, which also follows the pool ramp.
+// the circuit breaker's half-open recovery dial, still subject to the pool's
+// handshake concurrency limit.
 func (p *pool) dialNew(ctx context.Context, probe uint64) (*Conn, error) {
 	return p.dialConn(ctx, probe, false, false, core.PriorityPrefetch)
 }
@@ -555,6 +551,7 @@ func (p *pool) handshakeWidthLocked() int {
 func (p *pool) pauseDialsForRefusal() {
 	t := &p.o.limits
 	p.mu.Lock()
+	p.limit.emptyRefusals = 0
 	p.pauseDialsLocked(time.Now().Add(limitJitter(t.refusalPause, t.refusalPause*2)))
 	p.mu.Unlock()
 }
@@ -598,7 +595,10 @@ func (p *pool) reserveDial(ctx context.Context, probe uint64, hedge, wakeIdle bo
 		now := time.Now()
 		atCapacity := p.live+p.limit.closing >= p.effectiveLocked()
 		busy := p.limit.dialing >= p.handshakeWidthLocked()
-		paused := now.Before(p.limit.dialAfter)
+		// An admitted breaker probe has already waited out connect backoff.
+		// Keep the short refusal pause, but do not make it wait out a second
+		// exponential backoff accumulated while other sockets were healthy.
+		paused := now.Before(p.limit.dialAfter) && (probe == 0 || p.limit.dialFails == 0)
 		liveFirst := prio != core.PriorityLive && probe == 0 && p.limit.liveDialWaiters > 0
 		switch {
 		case hedge:
@@ -690,41 +690,46 @@ func (p *pool) dialConn(ctx context.Context, probe uint64, hedge, wakeIdle bool,
 			p.pauseDialsForRefusal()
 			return nil, refusal
 		}
-		switch {
-		case hedge && socketAdmissionError(err):
-			return nil, errHedgeDialSkipped
-		case socketAdmissionError(err):
+		if socketAdmissionError(err) {
+			if hedge {
+				return nil, errHedgeDialSkipped
+			}
 			return nil, err
-		case hedge && isTemporaryHedgeCapacityRefusal(err, p.establishedCount()):
+		}
+		if hedge && isTemporaryHedgeCapacityRefusal(err, p.establishedCount()) {
 			// A speculative hedge hitting a temporary connection-capacity
 			// refusal must not shrink the pool's learned limit or trip its
 			// breaker, while real outages, IP locks, and stated limits keep
 			// their normal handling.
 			p.hedgeRefused()
-			return nil, atLimitError{err: err, sequence: sequence}
-		case errors.Is(err, ErrAuthFailed):
+			return nil, atLimitError{err: err}
+		}
+		if errors.Is(err, ErrAuthFailed) {
 			p.pauseDialsForRefusal()
 			p.errs.Add(1)
 			d := p.brk.authFailureProbe(probe, err)
 			p.log.Error("usenet: provider rejected credentials; disabled until a login probe succeeds or its settings change", "outcome", logredact.ErrorKind(err), "retry_in", d)
-		case p.refused(err, widenGeneration):
-			// The server is up and serving our other connections (the
-			// account is at its real connection limit, now learned), or it
-			// is still tearing down a socket we closed. Either way keep the
-			// provider in rotation.
-			p.brk.noteError(err)
-			return nil, atLimitError{err: err, sequence: sequence}
-		default:
-			p.errs.Add(1)
-			var d time.Duration
-			if p.dialFailed(sequence) {
-				d = p.brk.connFailureProbe(probe, err)
-			}
-			if d > 0 {
-				p.log.Warn("usenet: connect failed; backing off", "outcome", logredact.ErrorKind(err), "backoff", d)
+			return nil, err
+		}
+		if retry, emptyRefusals := p.refused(err, widenGeneration); retry {
+			// Count across callers before releasing the handshake. The third
+			// unexcused refusal opens backoff, as does a refused recovery probe.
+			if emptyRefusals == 3 || (probe != 0 && emptyRefusals > 0) {
+				p.limitUnusable(err, probe)
 			} else {
-				p.log.Warn("usenet: connect failed", "outcome", logredact.ErrorKind(err))
+				p.brk.noteError(err)
 			}
+			return nil, atLimitError{err: err}
+		}
+		p.errs.Add(1)
+		var d time.Duration
+		if p.dialFailed(sequence) {
+			d = p.brk.connFailureProbe(probe, err)
+		}
+		if d > 0 {
+			p.log.Warn("usenet: connect failed; backing off", "outcome", logredact.ErrorKind(err), "backoff", d)
+		} else {
+			p.log.Warn("usenet: connect failed", "outcome", logredact.ErrorKind(err))
 		}
 		return nil, err
 	}
@@ -973,13 +978,7 @@ func (p *pool) warmLoop() {
 			fails := p.warmFails
 			p.warmNext = time.Now().Add(p.warmBackoff(fails))
 			p.mu.Unlock()
-			// Capacity refusals retry on the warm backoff, never in a tight
-			// loop against the provider; only a run of them with no
-			// established connection marks the provider unusable.
-			if errors.Is(err, errAtLimit) && fails >= 3 {
-				p.limitUnusable(err, probe)
-			}
-			// A cooldown-setting failure has already released its probe.
+
 			p.brk.releaseProbe(probe)
 			if debuggate.Enabled(context.Background(), p.log) {
 				p.log.Debug("usenet: background warm redial failed; backing off", "outcome", logredact.ErrorKind(err))
@@ -1911,9 +1910,13 @@ func (p *pool) setShare(n int) bool {
 		return false
 	}
 	before := p.targetLocked()
+	effectiveBefore := p.effectiveLocked()
 	p.share = n
 	target := p.targetLocked()
 	keep := p.effectiveLocked()
+	if keep > effectiveBefore {
+		p.signalCloseLocked()
+	}
 	var drop []*Conn
 	for p.live > keep && len(p.idle) > 0 {
 		drop = append(drop, p.idle[0]) // least recently used first

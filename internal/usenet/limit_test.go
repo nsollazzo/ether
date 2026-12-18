@@ -54,7 +54,8 @@ func refuseAt(p *pool, err error, peak int) bool {
 	p.limit.dialPeak = peak
 	generation := p.limit.widenGeneration
 	p.mu.Unlock()
-	return p.refused(err, generation)
+	retry, _ := p.refused(err, generation)
+	return retry
 }
 
 // A stated limit caps the pool at N minus headroom; later, lower statements
@@ -160,14 +161,14 @@ func TestDelayedLimitRefusalUsesWavePeak(t *testing.T) {
 	generation := p.limit.widenGeneration
 	p.mu.Unlock()
 	tooMany := refusal("too many connections")
-	if !p.refused(tooMany, generation) {
+	if retry, _ := p.refused(tooMany, generation); !retry {
 		t.Fatal("capacity refusal was not handled")
 	}
 	if got := p.stats().MaxConnections; got != 2 {
 		t.Fatalf("cap = %d, want the wave peak of 2", got)
 	}
 	widenTo(t, p)
-	if !p.refused(tooMany, generation) {
+	if retry, _ := p.refused(tooMany, generation); !retry {
 		t.Fatal("delayed capacity refusal was not handled")
 	}
 	if got := p.stats().MaxConnections; got != 3 {
