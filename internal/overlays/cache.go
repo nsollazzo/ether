@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/datafs"
 	"github.com/braedonsaunders/ether/internal/hoststat"
 	"github.com/braedonsaunders/ether/internal/lru"
 	"golang.org/x/sync/singleflight"
@@ -76,7 +77,8 @@ type posterCache struct {
 	diskQueue                                  chan diskJob
 	diskQueuedBytes                            atomic.Int64
 	diskEpoch                                  atomic.Uint64
-	diskStop                                   context.CancelFunc
+	lifetime                                   context.Context
+	stop                                       context.CancelFunc
 	diskDone                                   chan struct{}
 	diskCap                                    int64
 	diskMeasured                               time.Time
@@ -107,6 +109,7 @@ func newPosterCache(o Options) *posterCache {
 		o.RenderConcurrency = max(2, runtime.GOMAXPROCS(0)/2)
 	}
 	c := &posterCache{flights: make(map[string]*posterFlight), memoryLimit: o.MemoryCacheBytes, diskLimit: o.DiskCacheBytes, renderLimit: min(o.RenderConcurrency, 16), playbackBusy: o.PlaybackBusy, renderChanged: make(chan struct{}), disk: make(map[string]*list.Element)}
+	c.lifetime, c.stop = context.WithCancel(context.Background())
 	if isAutomatic && c.memoryLimit > 0 {
 		c.decodedLimit = min(c.memoryLimit/4, 32<<20)
 		c.memoryLimit -= c.decodedLimit
@@ -120,10 +123,9 @@ func newPosterCache(o Options) *posterCache {
 	if o.CacheDir != "" && c.diskLimit >= 0 {
 		c.dir = o.CacheDir
 		if o.BackgroundDisk {
-			ctx, cancel := context.WithCancel(context.Background())
-			c.diskStop, c.diskDone = cancel, make(chan struct{})
+			c.diskDone = make(chan struct{})
 			c.diskQueue = make(chan diskJob, 128)
-			go c.runDisk(ctx)
+			go c.runDisk(c.lifetime)
 		} else {
 			c.indexDisk(context.Background())
 		}
@@ -491,14 +493,25 @@ func (c *posterCache) writeDisk(key string, data []byte, epoch uint64) {
 		return
 	}
 	defer root.Remove(temporary)
+	defer f.Close()
+	if err := datafs.TryLock(f); datafs.Held(err) {
+		return
+	}
+	// Startup cleanup may have opened and removed the file before we locked it.
+	stat, err := f.Stat()
+	if err != nil {
+		c.diskErrors.Add(1)
+		return
+	}
+	if current, err := root.Lstat(temporary); err != nil || !os.SameFile(stat, current) {
+		c.diskErrors.Add(1)
+		return
+	}
 	digest := sha256.Sum256(data)
 	keyDigest, _ := hex.DecodeString(key)
 	_, err = io.Copy(f, io.MultiReader(strings.NewReader(cacheEnvelope), bytes.NewReader(keyDigest), bytes.NewReader(digest[:]), bytes.NewReader(data)))
-	closeErr := f.Close()
 	if err == nil {
-		err = closeErr
-	}
-	if err == nil {
+		// Keep the temporary file locked until the atomic rename commits it.
 		err = root.Rename(temporary, name)
 	}
 	if err != nil {
