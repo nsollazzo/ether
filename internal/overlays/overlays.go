@@ -33,8 +33,8 @@ import (
 )
 
 const (
-	legacyPosterRendererVersion = "compositor-v6"
-	studioPosterRendererVersion = "compositor-studio-v7"
+	legacyPosterRendererVersion = "compositor-v7"
+	studioPosterRendererVersion = "compositor-studio-v7-glyphs"
 	statusFrameRendererVersion  = "status-frame-v2"
 )
 
