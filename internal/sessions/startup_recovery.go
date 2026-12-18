@@ -213,14 +213,18 @@ func (b *Broker) applyStartupRecovery(ctx context.Context, req *frontend.PlanReq
 	entry := b.playCapsByDevice[key]
 	b.mu.Unlock()
 	encoderRetry := entry.encoderStartupRetry
-	if age := b.deps.Now().Sub(encoderRetry.at); retry == nil && entry.encoderStartupVersion == req.Caps.Version && age >= 0 && age <= startupRetryWindow {
-		retry = &encoderRetry
+	encoderAge := b.deps.Now().Sub(encoderRetry.at)
+	if entry.encoderStartupVersion != req.Caps.Version || encoderAge < 0 || encoderAge > startupRetryWindow {
+		encoderRetry = startupRetryFailure{}
 	}
-	if retry != nil && retry.prefix == prefix {
+	for _, hint := range []*startupRetryFailure{retry, &encoderRetry} {
+		if hint == nil || hint.prefix != prefix {
+			continue
+		}
 		if failures == nil {
 			failures = make(map[string]int)
 		}
-		failures[retry.codec] = stricterLimit(failures[retry.codec], retry.height)
+		failures[hint.codec] = stricterLimit(failures[hint.codec], hint.height)
 	}
 	if len(failures) == 0 {
 		return false
