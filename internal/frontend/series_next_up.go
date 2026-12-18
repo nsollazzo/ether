@@ -70,7 +70,9 @@ func SelectPartialNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumab
 	if selection.completed != nil {
 		previous = selection.completed.Key
 	}
-	for _, ep := range PartialEpisodeSuffix(eps, previous, partial) {
+	for _, ep := range partialEpisodePrefix(eps, previous, partial, func(ep Title) bool {
+		return !st[ep.Key].ContinueFinished()
+	}) {
 		if !st[ep.Key].ContinueFinished() {
 			if unavailable == nil || !unavailable(&ep) {
 				return &ep
@@ -83,14 +85,33 @@ func SelectPartialNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumab
 
 // PartialEpisodeSuffix walks only the neighbors supported by the held list.
 func PartialEpisodeSuffix(eps []Title, previous RatingKey, partial *PartialEpisodeList) []Title {
+	return partialEpisodePrefix(eps, previous, partial, func(Title) bool { return false })
+}
+
+func partialEpisodePrefix(eps []Title, previous RatingKey, partial *PartialEpisodeList, stop func(Title) bool) []Title {
+	if len(eps) == 0 {
+		return nil
+	}
+	byKey := make(map[RatingKey]Title, len(eps))
+	for _, ep := range eps {
+		byKey[ep.Key] = ep
+	}
+	show := previous.TMDB()
+	if previous == 0 {
+		show = eps[0].Key.TMDB()
+	}
 	var out []Title
 	for {
-		i := slices.IndexFunc(eps, func(ep Title) bool { return partial.AllowsSuccessor(previous, ep.Key) })
-		if i < 0 {
+		key := partial.Successor(show, previous)
+		ep, held := byKey[key]
+		if key == 0 || !held {
 			return out
 		}
-		out = append(out, eps[i])
-		previous = eps[i].Key
+		out = append(out, ep)
+		if stop(ep) {
+			return out
+		}
+		previous = key
 	}
 }
 

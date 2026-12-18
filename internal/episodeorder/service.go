@@ -940,6 +940,13 @@ func (s *Service) HomeGroups(ctx context.Context, u *core.User, shows []core.Rat
 	if err != nil {
 		return nil, err
 	}
+	var partial map[core.RatingKey]*core.PartialEpisodeList
+	if proof, ok := s.catalog.(frontend.StoredPartialEpisodeListsCatalog); ok {
+		partial, err = proof.StoredPartialEpisodeLists(ctx, missing)
+		if err != nil {
+			return nil, err
+		}
+	}
 	ctx = context.WithValue(ctx, homeOrderReadKey{}, true)
 	prefix := s.preferenceMemoPrefix(userID(u))
 	var groups []string
@@ -964,6 +971,11 @@ func (s *Service) HomeGroups(ctx context.Context, u *core.User, shows []core.Rat
 			for key, pos := range l.positions {
 				group.Positions[key] = frontend.HomeEpisodePosition{Season: pos.season, Episode: pos.episode, Name: pos.name}
 			}
+		}
+		if proof := partial[show]; proof != nil {
+			group.Partial = s.partialGroupOrder(ctx, show, pref, proof)
+			out[show] = group
+			continue
 		}
 		out[show], _ = reqmemo.Do(ctx, memoKey(show), func() (frontend.HomeEpisodeGroup, error) { return group, nil })
 	}
@@ -995,7 +1007,7 @@ func (s *Service) Grandchildren(ctx context.Context, u *core.User, k core.Rating
 	return orderTitles(pref, items, l.episodePositions()), nil
 }
 
-func (s *Service) partialGroupOrder(ctx context.Context, show core.RatingKey, pref Preference, partial *core.PartialEpisodeList) error {
+func (s *Service) partialGroupOrder(ctx context.Context, show core.RatingKey, pref Preference, partial *core.PartialEpisodeList) *core.PartialEpisodeList {
 	if pref.GroupID == "" {
 		return partial
 	}

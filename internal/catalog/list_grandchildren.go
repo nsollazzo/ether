@@ -223,7 +223,7 @@ func (c *Catalog) storedGrandchildren(ctx context.Context, shows []core.RatingKe
 			m, ok := have[show][s.Season]
 			r := records[show][s.Season]
 			switch {
-			case !ok || !r.detailed:
+			case !ok || !r.detailed || m.episodes < r.episodes:
 				// fetchSeason waits for a season with nothing mirrored.
 				blocking = true
 			case r.fresh:

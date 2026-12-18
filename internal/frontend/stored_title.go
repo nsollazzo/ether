@@ -93,6 +93,12 @@ type HomeContinueEpisodeCatalog interface {
 	StoredGrandchildren(context.Context, []RatingKey) (map[RatingKey][]Title, error)
 }
 
+// StoredPartialEpisodeListsCatalog supplies sequence proof for incomplete
+// canonical mirrors without contacting a provider.
+type StoredPartialEpisodeListsCatalog interface {
+	StoredPartialEpisodeLists(context.Context, []RatingKey) (map[RatingKey]*PartialEpisodeList, error)
+}
+
 // ArtworkPersistenceCatalog reports whether computed artwork palettes may be persisted for a key.
 type ArtworkPersistenceCatalog interface {
 	PersistsArtwork(context.Context, RatingKey) bool

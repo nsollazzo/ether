@@ -1,6 +1,9 @@
 package core
 
-import "context"
+import (
+	"context"
+	"sync/atomic"
+)
 
 type partialEpisodeListKey struct{}
 
@@ -13,6 +16,22 @@ func WithPartialEpisodeList(ctx context.Context, show RatingKey) context.Context
 func AllowsPartialEpisodeList(ctx context.Context, show RatingKey) bool {
 	requested, ok := ctx.Value(partialEpisodeListKey{}).(RatingKey)
 	return ok && requested == show
+}
+
+type partialEpisodeObserverKey struct{}
+
+// ObservePartialEpisodeLists tracks an incomplete mirror anywhere in a row.
+func ObservePartialEpisodeLists(ctx context.Context) (context.Context, func() bool) {
+	var partial atomic.Bool
+	return context.WithValue(ctx, partialEpisodeObserverKey{}, &partial), partial.Load
+}
+
+func ReportPartialEpisodeList(ctx context.Context, show RatingKey) {
+	if partial, ok := ctx.Value(partialEpisodeObserverKey{}).(*atomic.Bool); ok {
+		partial.Store(true)
+	}
+	ReportPendingEpisodeList(ctx, show)
+	ReportHomeWorkPending(ctx)
 }
 
 // PartialEpisodeList describes the proof available for a held episode list.
@@ -28,21 +47,31 @@ func (p *PartialEpisodeList) Error() string { return p.Cause.Error() }
 func (p *PartialEpisodeList) Unwrap() error { return p.Cause }
 
 func (p *PartialEpisodeList) AllowsSuccessor(previous, next RatingKey) bool {
-	if next.Kind() != KindEpisode || next.Allocated() || next.Season() <= 0 || next.Episode() <= 0 {
-		return false
+	return next != 0 && p.Successor(next.TMDB(), previous) == next
+}
+
+// Successor identifies the only episode that could follow the anchor. The
+// caller must still find that key in the held, eligible episodes.
+func (p *PartialEpisodeList) Successor(show int64, previous RatingKey) RatingKey {
+	season, episode := 1, 1
+	if previous != 0 {
+		if previous.Kind() != KindEpisode || previous.Allocated() || previous.TMDB() != show ||
+			previous.Season() <= 0 || previous.Episode() <= 0 {
+			return 0
+		}
+		season, episode = previous.Season(), previous.Episode()
+		if p.SeasonEnds[season] == episode {
+			season, episode = season+1, 1
+		} else {
+			episode++
+		}
 	}
+	if season >= 1000 || episode >= 10000 {
+		return 0
+	}
+	next := EpisodeKey(show, season, episode)
 	if p.GroupNext != nil && p.GroupNext[previous] != next {
-		return false
+		return 0
 	}
-	if previous == 0 {
-		return next.Season() == 1 && next.Episode() == 1
-	}
-	if previous.Kind() != KindEpisode || previous.Allocated() || previous.TMDB() != next.TMDB() {
-		return false
-	}
-	if previous.Season() == next.Season() {
-		return next.Episode() == previous.Episode()+1
-	}
-	return next.Season() == previous.Season()+1 && next.Episode() == 1 &&
-		previous.Episode() > 0 && p.SeasonEnds[previous.Season()] == previous.Episode()
+	return next
 }

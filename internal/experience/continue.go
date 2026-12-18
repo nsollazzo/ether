@@ -407,6 +407,8 @@ func (c Continue) appendNextHome(ctx context.Context, viewer *core.User, titles 
 			var err error
 			ordered, err = c.Grandchildren(core.WithPartialEpisodeList(ctx, show), show)
 			walks[i].ordered = continueEpisodeSuffix(ordered, h.Key, err)
+		} else if proof := groups[show].Partial; proof != nil {
+			walks[i].ordered = continueEpisodeSuffix(ordered, h.Key, proof)
 		} else {
 			walks[i].ordered = continueEpisodeSuffix(ordered, h.Key, nil)
 		}

@@ -541,8 +541,12 @@ func (i *instance) browseRoutes() error {
 			titles := []frontend.Title{}
 			rowCounts := map[int]frontend.RowPresentation{}
 			var series frontend.RatingKey
+			var partial func() bool
 			var scoped, ordered, activityScoped bool
 			if purpose == frontend.RowNextUp {
+				var ctx context.Context
+				ctx, partial = frontend.ObservePartialEpisodeLists(r.Context())
+				r = r.WithContext(ctx)
 				series, scoped = i.nextUpSeries(r, v)
 				titles, ordered = i.watchOrderNextUp(r, v)
 			}
@@ -690,6 +694,9 @@ func (i *instance) browseRoutes() error {
 					}
 				}
 				i.queuePersonalImpressions(v, device(r), handles)
+			}
+			if partial != nil && partial() {
+				w.Header().Set("Cache-Control", "no-store")
 			}
 			if asArray {
 				i.replyItems(w, r, items)

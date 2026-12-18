@@ -487,6 +487,10 @@ func WithPartialEpisodeList(ctx context.Context, show RatingKey) context.Context
 	return core.WithPartialEpisodeList(ctx, show)
 }
 
+func ObservePartialEpisodeLists(ctx context.Context) (context.Context, func() bool) {
+	return core.ObservePartialEpisodeLists(ctx)
+}
+
 func WithPendingEpisodeList(ctx context.Context, show RatingKey) (context.Context, func() bool) {
 	return core.WithPendingEpisodeList(ctx, show)
 }

@@ -85,27 +85,29 @@ func (c *Catalog) storedSuccessorDetails(ctx context.Context, keys []any) ([]cor
 // admission after taking eight, while provider orders apply it before.
 func (c *Catalog) storedSuccessorWindows(ctx context.Context, windows [][]any, uid *int64) (map[core.RatingKey][]core.RatingKey, error) {
 	source := `SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
-		json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),json_extract(value,'$[6]') FROM json_each(?)`
+		json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),json_extract(value,'$[6]'),json_extract(value,'$[7]') FROM json_each(?)`
 	array := "json_group_array"
 	if store.DialectOf(c.db) == store.Postgres {
 		source = `SELECT CAST(value->>0 AS BIGINT),CAST(value->>1 AS BIGINT),CAST(value->>2 AS INTEGER),
-			CAST(value->>3 AS INTEGER),value->>4,value->>5,value->>6 FROM json_array_elements(CAST(? AS JSON))`
+			CAST(value->>3 AS INTEGER),value->>4,value->>5,value->>6,CAST(value->>7 AS INTEGER) FROM json_array_elements(CAST(? AS JSON))`
 		array = "json_agg"
 	}
 	encoded, _ := json.Marshal(windows)
 	now := c.now()
 	args := []any{string(encoded), now.Unix(), now.UTC().Format(time.DateOnly)}
-	watched := ""
+	watched, canonicalWatched := "", ""
 	if uid != nil {
-		watched = ` AND NOT EXISTS(SELECT 1 FROM state_watch w WHERE w.user_id=clock.uid
+		unwatched := `NOT EXISTS(SELECT 1 FROM state_watch w WHERE w.user_id=clock.uid
 			AND w.rating_key=t.key AND ` + continueFinishedSQL("w") + ` LIMIT 1 OFFSET 0)`
+		watched = " AND " + unwatched
+		canonicalWatched = " AND (a.partial=1 OR " + unwatched + ")"
 		args = append(args, *uid)
 	}
 	user := "0"
 	if uid != nil {
 		user = "CAST(? AS BIGINT)"
 	}
-	query := `WITH anchors(anchor_key,show_key,season,episode,provider,order_kind,air_date) AS (` + source + `),
+	query := `WITH anchors(anchor_key,show_key,season,episode,provider,order_kind,air_date,partial) AS (` + source + `),
 	clock(now_ts,today,uid) AS (SELECT CAST(? AS BIGINT),CAST(? AS TEXT),` + user + `)
 	SELECT a.anchor_key, COALESCE(CASE WHEN a.provider='' THEN (
 		SELECT CAST(` + array + `(key ORDER BY season,episode) AS TEXT) FROM (
@@ -113,7 +115,7 @@ func (c *Catalog) storedSuccessorWindows(ctx context.Context, windows [][]any, u
 			FROM catalog_titles t` + c.indexedBy("catalog_titles_show") + `
 			WHERE t.type='episode' AND t.show_key=a.show_key AND t.season>0 AND t.key<5000000000000000
 			  AND (t.season,t.episode)>(CASE WHEN a.season>0 THEN a.season ELSE 0 END, CASE WHEN a.season>0 THEN a.episode ELSE 0 END)
-			  ` + watched + `
+			  ` + canonicalWatched + `
 			ORDER BY t.season,t.episode LIMIT 8
 		) candidates WHERE adult=0 AND release_known=1 AND released_ts<=clock.now_ts
 	) ELSE (

@@ -141,6 +141,7 @@ func (s *Server) loadHomeDeckEpisodes(ctx context.Context, pr *Request, shows []
 	}
 	ctx = reqmemo.WithPageSnapshot(ctx)
 	episodes := make(map[frontend.RatingKey][]frontend.Title, len(shows))
+	partial := make(map[frontend.RatingKey]*frontend.PartialEpisodeList)
 	owned, err := s.homeOwnedEpisodes(ctx, pr, shows)
 	if err != nil {
 		return nil, nil, true
@@ -172,6 +173,9 @@ func (s *Server) loadHomeDeckEpisodes(ctx context.Context, pr *Request, shows []
 		}
 		for show, group := range groups {
 			episodes[show] = group.Episodes
+			if group.Partial != nil {
+				partial[show] = group.Partial
+			}
 		}
 	}
 	var remaining []frontend.RatingKey
@@ -186,6 +190,15 @@ func (s *Server) loadHomeDeckEpisodes(ctx context.Context, pr *Request, shows []
 			canonical = append(canonical, title.Key)
 		} else {
 			projected = append(projected, title.Key)
+		}
+	}
+	if proof, ok := reader.(frontend.StoredPartialEpisodeListsCatalog); ok {
+		proofs, err := proof.StoredPartialEpisodeLists(ctx, canonical)
+		if err != nil {
+			return nil, nil, true
+		}
+		for show, list := range proofs {
+			partial[show] = list
 		}
 	}
 	stored, err := reader.HomeGroupEpisodes(ctx, canonical)
@@ -225,5 +238,13 @@ func (s *Server) loadHomeDeckEpisodes(ctx context.Context, pr *Request, shows []
 		episodes[show] = kept
 		candidates = append(candidates, kept...)
 	}
-	return episodes, s.stateFor(ctx, pr, candidates), true
+	state := s.stateFor(ctx, pr, candidates)
+	for show, proof := range partial {
+		selected := frontend.SelectPartialNextEpisode(episodes[show], state, true, nil, proof)
+		episodes[show] = nil
+		if selected != nil {
+			episodes[show] = []frontend.Title{*selected}
+		}
+	}
+	return episodes, state, true
 }

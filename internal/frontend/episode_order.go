@@ -36,6 +36,7 @@ type HomeEpisodeGroup struct {
 	Seasons   []Title
 	Episodes  []Title
 	Positions map[RatingKey]HomeEpisodePosition
+	Partial   *PartialEpisodeList
 }
 
 type HomeEpisodePosition struct {

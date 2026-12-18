@@ -1520,36 +1520,17 @@ func (c *Catalog) partialShowEpisodes(ctx context.Context, key core.RatingKey, c
 	if err != nil || len(items) == 0 {
 		return nil, cause
 	}
-	ends, err := c.storedSeasonEnds(ctx, key)
+	proofs, err := c.storedEpisodeListProofs(ctx, []core.RatingKey{key})
 	if err != nil {
 		return nil, err
 	}
-	core.ReportPendingEpisodeList(ctx, key)
+	core.ReportPartialEpisodeList(ctx, key)
 	core.ReportDetailPending(ctx, key, "episodes")
-	core.ReportHomeWorkPending(ctx)
-	return items, &core.PartialEpisodeList{Cause: cause, SeasonEnds: ends}
-}
-
-func (c *Catalog) storedSeasonEnds(ctx context.Context, key core.RatingKey) (map[int]int, error) {
-	rows, err := c.metadataReader(ctx).QueryContext(ctx, `SELECT s.season,s.child_count
-		FROM catalog_titles s WHERE s.show_key=? AND s.type='season' AND s.detail=1
-		AND s.season>0 AND s.child_count>0 AND s.manual_type='' AND s.key<5000000000000000
-		AND s.child_count=(SELECT COUNT(*) FROM catalog_titles e
-			WHERE e.show_key=s.show_key AND e.type='episode' AND e.season=s.season
-			AND e.episode BETWEEN 1 AND s.child_count AND e.key<5000000000000000)`, key)
-	if err != nil {
-		return nil, err
+	proof := core.PartialEpisodeList{Cause: cause}
+	if stored, found := proofs[key]; found {
+		proof.SeasonEnds = stored.proof.SeasonEnds
 	}
-	defer rows.Close()
-	ends := make(map[int]int)
-	for rows.Next() {
-		var season, count int
-		if err := rows.Scan(&season, &count); err != nil {
-			return nil, err
-		}
-		ends[season] = count
-	}
-	return ends, rows.Err()
+	return items, &proof
 }
 
 func showEpisodesPending(ctx context.Context, key core.RatingKey) error {
@@ -1894,6 +1875,25 @@ func (c *Catalog) nextStoredEpisodes(ctx context.Context, episodes []core.Rating
 	if len(windows) == 0 {
 		return out, nil
 	}
+	var canonicalShows []core.RatingKey
+	for _, window := range windows {
+		if window[4] == "" {
+			canonicalShows = append(canonicalShows, window[1].(core.RatingKey))
+		}
+	}
+	partial, err := c.StoredPartialEpisodeLists(ctx, canonicalShows)
+	if err != nil {
+		return nil, err
+	}
+	proofs := make(map[core.RatingKey]*core.PartialEpisodeList)
+	for i, window := range windows {
+		if proof := partial[window[1].(core.RatingKey)]; proof != nil && window[4] == "" {
+			proofs[window[0].(core.RatingKey)] = proof
+			windows[i] = append(window, 1)
+		} else {
+			windows[i] = append(window, 0)
+		}
+	}
 	candidates, err := c.storedSuccessorWindows(ctx, windows, uid)
 	if err != nil {
 		return nil, err
@@ -1921,6 +1921,15 @@ func (c *Catalog) nextStoredEpisodes(ctx context.Context, episodes []core.Rating
 	}
 	for from, window := range candidates {
 		for _, key := range window {
+			if proof := proofs[from]; proof != nil {
+				previous := from
+				if from.Season() == 0 {
+					previous = 0
+				}
+				if !proof.AllowsSuccessor(previous, key) {
+					break
+				}
+			}
 			if t, ok := got[key]; ok && c.visibleTitle(&t) {
 				out[from] = &t
 				break
