@@ -347,6 +347,11 @@ const (
 	unverifiedStartupRepairBudget = time.Second
 )
 
+func unverifiedStartupOpenContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, unverifiedStartupOpenBudget)
+	return stream.WithOpeningRepairBudget(ctx, unverifiedStartupRepairBudget), cancel
+}
+
 type initialUnverifiedKey struct{}
 
 type initialUnverified struct {
@@ -497,9 +502,8 @@ func (m *Manager) raceInitialAlternates(openCtx context.Context, s *session, pro
 			if primary != nil && alt.ID == primary.res.Release.ID {
 				res, cached = primary.res, primary.cached
 				var cancelPrimary context.CancelFunc
-				ctx, cancelPrimary = context.WithTimeout(ctx, unverifiedStartupOpenBudget)
+				ctx, cancelPrimary = unverifiedStartupOpenContext(ctx)
 				defer cancelPrimary()
-				ctx = stream.WithOpeningRepairBudget(ctx, unverifiedStartupRepairBudget)
 			} else {
 				fetchCtx, cancelFetch := coldAlternateFetchContext(ctx, s, alt, hasNext)
 				nzb, err := m.fetchAlternate(fetchCtx, alt, m.deps.FetchNZB)
@@ -627,7 +631,7 @@ func (m *Manager) raceInitialAlternates(openCtx context.Context, s *session, pro
 					out.audioRejected = append(out.audioRejected, r.alt)
 				}
 				out.attempted++
-				if r.audioReject && audioSearch != nil {
+				if r.audioReject && audioSearch != nil && primary == nil {
 					cancel()
 					m.drainInitialRace(s, results, running)
 					if held != nil {

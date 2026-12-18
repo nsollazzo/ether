@@ -1136,8 +1136,13 @@ func (m *Manager) selectInitialSource(ctx context.Context, s *session, profile c
 				raceCtx := context.WithValue(attemptOpenCtx, verifiedAlternatesKey{}, verifiedAlternates)
 				raceCtx = context.WithValue(raceCtx, initialUnverifiedKey{}, &initialUnverified{res: res, cached: cached})
 				out := m.raceInitialAlternates(raceCtx, s, profile, tried, audioRejected, cands, fallback, budget, budget)
-				g, err = out.g, out.primaryErr
-				cooldown.Add(out.cooldown)
+				g = out.g
+				if g == nil {
+					err = out.primaryErr
+				}
+				if out.cooldown != nil {
+					cooldown.Add(out.cooldown)
+				}
 				openFailuresSettled = openFailuresSettled && !out.unsettled
 				if out.attempted > 0 {
 					allUncached = allUncached && out.allUncached
@@ -1152,7 +1157,7 @@ func (m *Manager) selectInitialSource(ctx context.Context, s *session, profile c
 				if out.attempted > 0 {
 					// The normal loop charges the candidate carried forward.
 					attempt += out.attempted
-					if g == nil && out.primaryErr != nil || out.fallbackGen != nil {
+					if (g == nil && out.primaryErr != nil) || out.fallbackGen != nil {
 						attempt--
 					}
 				}
@@ -1177,8 +1182,7 @@ func (m *Manager) selectInitialSource(ctx context.Context, s *session, profile c
 		if g == nil && err == nil {
 			cancelOpen := func() {}
 			if shortUnverifiedOpen {
-				attemptOpenCtx, cancelOpen = context.WithTimeout(attemptOpenCtx, unverifiedStartupOpenBudget)
-				attemptOpenCtx = stream.WithOpeningRepairBudget(attemptOpenCtx, unverifiedStartupRepairBudget)
+				attemptOpenCtx, cancelOpen = unverifiedStartupOpenContext(attemptOpenCtx)
 			}
 			g, err = m.openInitialGeneration(attemptOpenCtx, s, res, fallback, cached)
 			cancelOpen()
