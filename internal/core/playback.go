@@ -405,8 +405,12 @@ type PlaybackArchive struct {
 
 type PlaySession struct {
 	// StartupMediaServed reports source media or a complete encoded media segment.
-	StartupMediaServed bool   `json:"-"`
-	LiveGenres         string `json:"-"` // Normalized guide genres when the channel was tuned.
+	StartupMediaServed bool `json:"-"`
+	// FirstStartupMediaAt is the first complete media delivery to this player.
+	FirstStartupMediaAt time.Time `json:"-"`
+	// StartupDeliveryInterrupted reports source starvation or recovery during this play.
+	StartupDeliveryInterrupted bool   `json:"-"`
+	LiveGenres                 string `json:"-"` // Normalized guide genres when the channel was tuned.
 	// InputFailure is the last source or encoder failure that interrupted this play.
 	InputFailure string `json:"-"`
 	// DeliveredOutput describes the most recent output that served media.

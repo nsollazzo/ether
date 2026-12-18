@@ -330,19 +330,22 @@ func (b *Broker) StartStream(ctx context.Context, a frontend.SessionAccess, id s
 	reencode := req.ReencodeVideo && (s.opts.DirectStream || s.decision.VideoCopy)
 	recovering := false
 	if !req.PrepareOnly && (req.StartupRetry || req.ReencodeVideo || (s.format != "" && req.Format != s.format)) {
-		if req.StartupRetry {
-			if s.public.Protocol == "vela" {
-				b.notePlayerStartupVideoFailure(ctx, s, true)
-			}
-			b.noteStartupVideoFailure(ctx, s)
-		}
 		if ps, ok := b.deps.Playback.Session(s.playID); ok && ps != nil {
 			d := s.decision
 			if ps.DeliveryDecision != nil {
 				d = *ps.DeliveryDecision
 			}
 			retry := frontend.PlanRequest{Viewer: viewer, Device: s.public.Device, Protocol: s.public.Protocol, Item: s.public.Item, Caps: s.caps, Intent: frontend.PlayIntent{Options: s.opts, AllowTranscoding: s.allowTranscoding}}
-			if b.applyStartupRecovery(ctx, &retry, ps, ps.Info, d, nil) {
+			var retryEvidence *startupRetryFailure
+			if req.StartupRetry && s.public.Protocol == "vela" {
+				if previous := b.startupFailureSession(s); previous != nil && previous.InputFailure == "" && previous.MediaDelivered() {
+					codec, height := deliveredStartupVideo(previous, d)
+					if codec != "" && height > 0 {
+						retryEvidence = &startupRetryFailure{prefix: startupFailurePrefix(previous), codec: codec, height: height}
+					}
+				}
+			}
+			if b.applyStartupRecovery(ctx, &retry, ps, ps.Info, d, retryEvidence) {
 				s.caps, s.opts = retry.Caps, retry.Intent.Options
 				recovering, reencode = true, true
 			}

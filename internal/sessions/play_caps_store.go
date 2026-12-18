@@ -186,9 +186,11 @@ type startupVideoFailure struct {
 	At     int64 `json:"at"`
 }
 
+const startupVideoFailureTTL = 24 * time.Hour
+
 func (f startupVideoFailure) current(now time.Time) bool {
 	age := now.Sub(time.UnixMilli(f.At))
-	return f.Height > 0 && age <= 24*time.Hour && age >= -time.Minute
+	return f.Height > 0 && age < startupVideoFailureTTL && age >= -time.Minute
 }
 
 func (b *Broker) startupVideoFailuresForVersion(ctx context.Context, key deviceKey, prefix, version string) map[string]int {
@@ -234,20 +236,19 @@ func (b *Broker) startupVideoFailuresForVersion(ctx context.Context, key deviceK
 	return failed
 }
 
-func (b *Broker) rememberStartupVideoFailure(ctx context.Context, s *brokerSession, prefix, codec string, height int) {
+func (b *Broker) rememberStartupVideoFailure(ctx context.Context, s *brokerSession, prefix, codec string, height int, evidence string) {
 	if len(codec) > 32 {
 		return
 	}
 	name := prefix + codec
 	now := b.deps.Now()
-	b.updateStartupVideoFailures(ctx, s, true, func(failed map[string]startupVideoFailure) bool {
-		maps.DeleteFunc(failed, func(_ string, f startupVideoFailure) bool { return !f.current(now) })
+	b.updateStartupVideoFailures(ctx, s, true, func(failed map[string]startupVideoFailure) func() {
 		if previous := failed[name]; previous.Height > 0 && previous.Height <= height {
-			return false // Keep the original expiry when this adds no new evidence.
+			return nil // Keep the original expiry when this adds no new evidence.
 		}
 		if failed[name].Height == 0 && len(failed) >= 16 {
 			if prefix == "" {
-				return false
+				return nil
 			}
 			// Replace the oldest observation so fresh retry evidence is
 			// accepted even after several other titles failed.
@@ -260,26 +261,60 @@ func (b *Broker) rememberStartupVideoFailure(ctx context.Context, s *brokerSessi
 			delete(failed, oldest)
 		}
 		failed[name] = startupVideoFailure{Height: height, At: now.UnixMilli()}
-		return true
+		return func() {
+			b.logStartupVideoFailure("Startup video failure stored", s.public.Device.ID, name, height, evidence)
+		}
 	})
 }
 
 func (b *Broker) clearStartupVideoFailure(ctx context.Context, s *brokerSession, codec string, height int, pictured time.Time) {
-	b.updateStartupVideoFailures(ctx, s, false, func(failed map[string]startupVideoFailure) bool {
+	b.updateStartupVideoFailures(ctx, s, false, func(failed map[string]startupVideoFailure) func() {
 		f := failed[codec]
 		if f.Height == 0 || height < f.Height || pictured.UnixMilli() <= f.At {
-			return false
+			return nil
 		}
 		delete(failed, codec)
-		return true
+		return func() {
+			b.logStartupVideoFailure("Startup video failure cleared", s.public.Device.ID, codec, f.Height, "client confirmed playback")
+		}
 	})
 }
 
-func (b *Broker) updateStartupVideoFailures(ctx context.Context, s *brokerSession, create bool, update func(map[string]startupVideoFailure) bool) {
+func (b *Broker) logStartupVideoFailure(message, device, name string, height int, evidence string) {
+	codec := name[strings.LastIndexByte(name, '/')+1:]
+	b.playCapsLog().Info(message, "device", device, "codec", codec, "height", height, "evidence", evidence)
+}
+
+func (b *Broker) updateStartupVideoFailures(ctx context.Context, s *brokerSession, create bool, update func(map[string]startupVideoFailure) func()) {
 	if s.public.Device.ID == "" || len(s.public.Device.ID) > 1024 {
 		return
 	}
 	key := deviceKey{viewer: s.public.ViewerID, protocol: s.public.Protocol, device: s.public.Device.ID}
+	now := b.deps.Now()
+	mutate := func(failed map[string]startupVideoFailure) func() {
+		var expired map[string]startupVideoFailure
+		for name, failure := range failed {
+			if !failure.current(now) {
+				if expired == nil {
+					expired = make(map[string]startupVideoFailure)
+				}
+				expired[name] = failure
+				delete(failed, name)
+			}
+		}
+		after := update(failed)
+		if after == nil && len(expired) == 0 {
+			return nil
+		}
+		return func() {
+			for name, failure := range expired {
+				b.logStartupVideoFailure("Startup video failure expired", key.device, name, failure.Height, "observation lifetime ended")
+			}
+			if after != nil {
+				after()
+			}
+		}
+	}
 	b.mu.Lock()
 	entry, exists := b.playCapsByDevice[key]
 	if entry.failureIdentity != "" && ((s.caps.Version != "" && entry.caps.Version != s.caps.Version) ||
@@ -302,11 +337,12 @@ func (b *Broker) updateStartupVideoFailures(ctx context.Context, s *brokerSessio
 		if entry.failedVideo == nil {
 			entry.failedVideo = make(map[string]startupVideoFailure)
 		}
-		if update(entry.failedVideo) {
+		if after := mutate(entry.failedVideo); after != nil {
 			if entry.at.IsZero() {
 				entry.at = b.deps.Now()
 			}
 			b.playCapsByDevice[key] = entry
+			after()
 		}
 		return
 	}
@@ -317,12 +353,12 @@ func (b *Broker) updateStartupVideoFailures(ctx context.Context, s *brokerSessio
 	if entry.failureIdentity != "" {
 		caps = entry.caps
 	}
-	if err := b.persistStartupVideoFailures(ctx, key, caps, entry.failureIdentity, create, update); err != nil {
+	if err := b.persistStartupVideoFailures(ctx, key, caps, entry.failureIdentity, create, mutate); err != nil {
 		b.playCapsLog().Warn("playback decoder observation could not be updated", "protocol", key.protocol, "err", err)
 	}
 }
 
-func (b *Broker) persistStartupVideoFailures(ctx context.Context, key deviceKey, caps core.ClientCaps, identity string, create bool, update func(map[string]startupVideoFailure) bool) error {
+func (b *Broker) persistStartupVideoFailures(ctx context.Context, key deviceKey, caps core.ClientCaps, identity string, create bool, update func(map[string]startupVideoFailure) func()) error {
 	if create {
 		data, err := json.Marshal(packPlayCaps(caps))
 		if err != nil || len(data) > maxStoredPlayCaps {
@@ -356,7 +392,8 @@ func (b *Broker) persistStartupVideoFailures(ctx context.Context, key deviceKey,
 		if err := json.Unmarshal([]byte(previous), &failed); err != nil {
 			return err
 		}
-		if !update(failed) {
+		after := update(failed)
+		if after == nil {
 			return nil
 		}
 		data, err := json.Marshal(failed)
@@ -373,8 +410,13 @@ func (b *Broker) persistStartupVideoFailures(ctx context.Context, key deviceKey,
 		if err != nil {
 			return err
 		}
-		if rows, err := result.RowsAffected(); err != nil || rows > 0 {
+		rows, err := result.RowsAffected()
+		if err != nil {
 			return err
+		}
+		if rows > 0 {
+			after()
+			return nil
 		}
 	}
 }

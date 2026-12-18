@@ -1374,6 +1374,7 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 						s.setViewerStateLocked("", now)
 						s.failovers, s.downFailovers, s.stallContinues = 0, 0, 0
 						s.inputFailureReason = ""
+						s.startupDeliveryInterrupted = false
 						s.deliveredOutput, s.deliveredOutputAt = nil, time.Time{}
 						if s.cur != nil {
 							s.cur.loopbackFailure.Store(nil)

@@ -52,39 +52,57 @@ func startupFailurePrefix(ps *core.PlaySession) string {
 func (b *Broker) startupFailureSession(s *brokerSession) *core.PlaySession {
 	if b.deps.Playback == nil || s.live || s.discAuthored || s.queued || s.outgoing || s.caps.NoPlaybackTelemetry ||
 		(s.public.Protocol == "vela" && s.confirmedPlayback) ||
-		!startupRecoverySurface(s.public.Protocol) {
+		!startupRecoverySurface(s.public.Protocol) ||
+		(b.owners != nil && b.owners.StaleFor(s.ownerSurface(), s.public.ViewerID, s.clientID, s.public.Item, s.playbackID)) {
 		return nil
 	}
 	ps, ok := b.deps.Playback.Session(s.playID)
 	if !ok || ps == nil || (ps.Experience != nil && ps.Experience.Pictured) ||
-		ps.StartupMediaDelivered() {
+		startupDeliveryProblem(ps) {
 		return nil
 	}
 	return ps
 }
 
-func (b *Broker) noteStartupVideoFailure(ctx context.Context, s *brokerSession) {
-	ps := b.startupFailureSession(s)
-	if ps == nil {
-		return
+// A slow first media response can leave the player waiting even when it
+// eventually receives complete segments.
+const startupMediaDeadline = 4 * time.Second
+
+func startupMediaDelay(ps *core.PlaySession) time.Duration {
+	started := ps.StartedAt
+	if ps.Experience != nil && !ps.Experience.RequestedAt.IsZero() {
+		started = ps.Experience.RequestedAt
 	}
-	// A stop or timeout on its own can be a prompt or a cancellation.
-	hs, ok := b.transcodeSession(s.public.ID)
-	failed, reportsFailure := hs.(interface{ StartupOutputFailed() bool })
-	if ok && reportsFailure && failed.StartupOutputFailed() {
-		b.recordStartupVideoFailure(ctx, s, ps)
+	if started.IsZero() || ps.FirstStartupMediaAt.IsZero() {
+		return -1
+	}
+	return ps.FirstStartupMediaAt.Sub(started)
+}
+
+func startupDeliveryProblem(ps *core.PlaySession) bool {
+	return ps.StartupDeliveryInterrupted || ps.Failovers > 0 || ps.DownFailovers > 0 ||
+		ps.SourceRedirectAbandoned || startupMediaDelay(ps) >= startupMediaDeadline
+}
+
+func timelyStartupMedia(ps *core.PlaySession) bool {
+	delay := startupMediaDelay(ps)
+	return ps.StartupMediaServed && delay >= 0 && delay < startupMediaDeadline
+}
+
+func (b *Broker) noteStartupVideoFailure(ctx context.Context, s *brokerSession) {
+	if ps := b.startupFailureSession(s); ps != nil && ps.InputFailure == "" && timelyStartupMedia(ps) {
+		b.recordStartupVideoFailure(ctx, s, ps, "player stalled after timely media delivery")
 	}
 }
 
-// Explicit player failures carry stronger evidence than a stop or timeout.
 func (b *Broker) notePlayerStartupVideoFailure(ctx context.Context, s *brokerSession, requireDelivery bool) {
-	if ps := b.startupFailureSession(s); ps != nil && (!requireDelivery || ps.MediaDelivered()) {
-		b.recordStartupVideoFailure(ctx, s, ps)
+	if ps := b.startupFailureSession(s); ps != nil && ps.InputFailure == "" && (!requireDelivery || timelyStartupMedia(ps)) {
+		b.recordStartupVideoFailure(ctx, s, ps, "client reported a playback error")
 	}
 }
 
 // NoteEncoderStartupFailure runs before failover can retire the failed source.
-func (b *Broker) NoteEncoderStartupFailure(ctx context.Context, id, input string) {
+func (b *Broker) NoteEncoderStartupFailure(_ context.Context, id, input string) {
 	b.mu.Lock()
 	var s brokerSession
 	if current := b.sessions[id]; current != nil {
@@ -94,7 +112,7 @@ func (b *Broker) NoteEncoderStartupFailure(ctx context.Context, id, input string
 	if s.playID == "" || b.deps.Playback == nil || input != b.deps.Playback.InputURL(s.playID) {
 		return
 	}
-	if ps := b.startupFailureSession(&s); ps != nil {
+	if ps := b.startupFailureSession(&s); ps != nil && !ps.StartupMediaDelivered() {
 		if hs, ok := b.transcodeSession(id); ok {
 			if output, ok := hs.(interface{ Decision() core.Decision }); ok {
 				snapshot := *ps
@@ -103,14 +121,37 @@ func (b *Broker) NoteEncoderStartupFailure(ctx context.Context, id, input string
 				ps = &snapshot
 			}
 		}
-		b.recordStartupVideoFailure(ctx, &s, ps)
+		// An encoder or muxer can fail before the player sees any media.
+		// Keep its compatibility fallback available for the next attempt
+		// without teaching the device a decoder limitation.
+		codec, height := deliveredStartupVideo(ps, s.decision)
+		if codec == "" || height <= 0 || s.public.Device.ID == "" {
+			return
+		}
+		key := deviceKey{viewer: s.public.ViewerID, protocol: s.public.Protocol, device: s.public.Device.ID}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.playCapsByDevice == nil {
+			b.playCapsByDevice = make(map[deviceKey]rememberedPlayCaps)
+		}
+		entry, exists := b.playCapsByDevice[key]
+		if !exists && len(b.playCapsByDevice) >= maxRememberedPlayCaps ||
+			entry.failureIdentity != "" && entry.caps.Version != s.caps.Version {
+			return
+		}
+		entry.encoderStartupRetry = startupRetryFailure{prefix: startupFailurePrefix(ps), codec: codec, height: height, at: b.deps.Now()}
+		if entry.at.IsZero() {
+			entry.at = entry.encoderStartupRetry.at
+			entry.caps.Version = s.caps.Version
+		}
+		b.playCapsByDevice[key] = entry
 	}
 }
 
-func (b *Broker) recordStartupVideoFailure(ctx context.Context, s *brokerSession, ps *core.PlaySession) {
+func (b *Broker) recordStartupVideoFailure(ctx context.Context, s *brokerSession, ps *core.PlaySession, evidence string) {
 	codec, height := deliveredStartupVideo(ps, s.decision)
 	if codec != "" && height > 0 {
-		b.rememberStartupVideoFailure(ctx, s, startupFailurePrefix(ps), codec, height)
+		b.rememberStartupVideoFailure(ctx, s, startupFailurePrefix(ps), codec, height, evidence)
 	}
 }
 
@@ -163,6 +204,13 @@ func (b *Broker) applyStartupRecovery(ctx context.Context, req *frontend.PlanReq
 	key := deviceKey{viewer: req.Viewer.ID, protocol: req.Protocol, device: req.Device.ID}
 	prefix := startupFailurePrefix(ps)
 	failures := b.startupVideoFailuresForVersion(ctx, key, prefix, req.Caps.Version)
+	b.mu.Lock()
+	entry := b.playCapsByDevice[key]
+	b.mu.Unlock()
+	encoderRetry := entry.encoderStartupRetry
+	if age := b.deps.Now().Sub(encoderRetry.at); retry == nil && entry.caps.Version == req.Caps.Version && age >= 0 && age <= startupRetryWindow {
+		retry = &encoderRetry
+	}
 	if retry != nil && retry.prefix == prefix {
 		if failures == nil {
 			failures = make(map[string]int)
@@ -330,11 +378,12 @@ type startupRetryFailure struct {
 	prefix string
 	codec  string
 	height int
+	at     time.Time
 }
 
 // Some clients ask for a narrower delivery mode before stopping the first
-// binding. Use that evidence for this admission and save it only when the
-// old binding stops, after checking whether it delivered video in the interim.
+// binding. Header delivery can justify trying another path immediately.
+// Persist the observation only after a reported stop with timely media.
 func (b *Broker) noteClientStartupRetry(req frontend.PlanRequest, ps *core.PlaySession, previousID string) *startupRetryFailure {
 	if !startupRecoverySurface(req.Protocol) || req.Intent.Estimate || req.Caps.StaticRead ||
 		req.Intent.Queued || req.Intent.Options.UserSelectedQuality || req.Viewer == nil || req.Item == 0 || ps.Info.Video() == nil {
@@ -366,7 +415,7 @@ func (b *Broker) noteClientStartupRetry(req frontend.PlanRequest, ps *core.PlayS
 	for i := range candidates {
 		s := &candidates[i]
 		prevPS := b.startupFailureSession(s)
-		if prevPS == nil || !prevPS.MediaDelivered() || prevPS.Experience == nil || !prevPS.Experience.Requested {
+		if prevPS == nil || prevPS.InputFailure != "" || (prevPS.StartupMediaDelivered() && !timelyStartupMedia(prevPS)) || !prevPS.MediaDelivered() || prevPS.Experience == nil || !prevPS.Experience.Requested {
 			continue
 		}
 		at := s.public.StartedAt // Stamped by the same broker clock as now.
@@ -395,7 +444,7 @@ func (b *Broker) noteClientStartupRetry(req frontend.PlanRequest, ps *core.PlayS
 	if codec == "" || height <= 0 {
 		return nil
 	}
-	failure := &startupRetryFailure{prefix: startupFailurePrefix(delivered), codec: codec, height: height}
+	failure := &startupRetryFailure{prefix: startupFailurePrefix(delivered), codec: codec, height: height, at: now}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if current := b.sessions[previous.public.ID]; current != nil && current.playID == previous.playID {
@@ -407,8 +456,12 @@ func (b *Broker) noteClientStartupRetry(req frontend.PlanRequest, ps *core.PlayS
 
 func (b *Broker) saveStartupRetryFailure(ctx context.Context, s *brokerSession) {
 	if retry := s.startupRetryFailure; retry != nil {
-		if ps := b.startupFailureSession(s); ps != nil && startupFailurePrefix(ps) == retry.prefix {
-			b.rememberStartupVideoFailure(ctx, s, retry.prefix, retry.codec, retry.height)
+		if ps := b.startupFailureSession(s); ps != nil && ps.InputFailure == "" && timelyStartupMedia(ps) && startupFailurePrefix(ps) == retry.prefix &&
+			!ps.FirstStartupMediaAt.After(retry.at) {
+			codec, height := deliveredStartupVideo(ps, s.decision)
+			if codec == retry.codec && height == retry.height {
+				b.rememberStartupVideoFailure(ctx, s, retry.prefix, codec, height, "client narrowed delivery and stopped after timely media delivery")
+			}
 		}
 	}
 }

@@ -45,7 +45,7 @@ type probeRangeReadsKey struct{}
 // generation is one opened source of a session. A failover creates a new
 // generation; the old one is retired and closed once in-flight reads end.
 type generation struct {
-	startupMediaServed bool // guarded by sess.mu
+	firstStartupMediaAt time.Time // guarded by sess.mu
 
 	startupProbeProgress atomic.Pointer[core.SourceProgress]
 	probeRangeReads      atomic.Pointer[probeRangeReads]
@@ -412,18 +412,19 @@ type session struct {
 	originalRecoveryTried bool
 	originalRevision      string
 
-	cur                *generation
-	virtualGen         *generation // generation whose layout virtual mirrors
-	gens               int
-	tried              []string
-	preference         string // owner's preferred release when the session opened
-	preferenceFailed   bool   // the session tried the preference and fell back; survives unpause
-	alternates         []core.Release
-	altVersionSelector string // slot selector carried by alternates when a slot pick fails over
-	altScreen          core.ScreenSize
-	altQualityFallback string // fallback note carried by alternates when a stepped-down pick fails over
-	failovers          int
-	downFailovers      int
+	cur                        *generation
+	virtualGen                 *generation // generation whose layout virtual mirrors
+	gens                       int
+	tried                      []string
+	preference                 string // owner's preferred release when the session opened
+	preferenceFailed           bool   // the session tried the preference and fell back; survives unpause
+	alternates                 []core.Release
+	altVersionSelector         string // slot selector carried by alternates when a slot pick fails over
+	altScreen                  core.ScreenSize
+	altQualityFallback         string // fallback note carried by alternates when a stepped-down pick fails over
+	failovers                  int
+	downFailovers              int
+	startupDeliveryInterrupted bool
 	// downMisses counts speed-driven down-failovers that found no
 	// lower-bitrate release. They count toward MaxDownFailovers so a
 	// source that stays too slow cannot retry forever.
@@ -682,7 +683,7 @@ func (s *session) mediaDeliveredLocked() bool {
 }
 
 func (s *session) startupMediaServedLocked() bool {
-	return s.cur != nil && s.cur.startupMediaServed
+	return s.cur != nil && !s.cur.firstStartupMediaAt.IsZero()
 }
 
 func (s *session) startupMediaDeliveredLocked() bool {
@@ -693,7 +694,9 @@ func (s *session) noteStartupMedia(g *generation, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if g != nil && s.cur == g && !s.closed {
-		g.startupMediaServed = true
+		if g.firstStartupMediaAt.IsZero() {
+			g.firstStartupMediaAt = now
+		}
 		if !s.caps.NoPlaybackTelemetry && s.caps.Protocol == "jellyfin" &&
 			s.exp.pictureAt.IsZero() && !s.exp.clientStart.IsZero() {
 			s.exp.pictureAt, s.exp.failure = now, ""
@@ -765,8 +768,9 @@ func (s *session) snapshot(now time.Time) *core.PlaySession {
 	}
 	caps.NoVideoTranscode = s.noVideoTranscodeActive()
 	ps := &core.PlaySession{
-		ObservedAudioEffects: s.observedAudioEffects,
-		StartupMediaServed:   s.startupMediaServedLocked(),
+		ObservedAudioEffects:       s.observedAudioEffects,
+		StartupMediaServed:         s.startupMediaServedLocked(),
+		StartupDeliveryInterrupted: s.startupDeliveryInterrupted || s.failingOver.Load(),
 
 		PreparedOnly:      s.preparedOnly,
 		IndependentRead:   s.ident.staticRead || s.ident.discNavigation,
@@ -827,6 +831,8 @@ func (s *session) snapshot(now time.Time) *core.PlaySession {
 		ps.Username = s.user.Title
 	}
 	if g := s.cur; g != nil {
+		ps.FirstStartupMediaAt = g.firstStartupMediaAt
+		ps.StartupDeliveryInterrupted = ps.StartupDeliveryInterrupted || g.sourceFailure() != nil
 		res := *g.res
 		ps.Resolution = &res
 		ps.QualityFallback = cmp.Or(s.clientLinkQuality, res.QualityFallback)

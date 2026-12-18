@@ -2350,6 +2350,7 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	}
 	if t.StartupStalled && s.public.Protocol == "plex" && t.State == "stopped" {
 		b.noteStartupVideoFailure(ctx, s)
+		b.saveStartupRetryFailure(ctx, s)
 		if playback, ok := b.deps.Playback.(interface{ NoteStalledStart(string) }); ok {
 			playback.NoteStalledStart(s.playID)
 		}
@@ -2361,12 +2362,10 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	if t.SourceError || t.DecoderError {
 		terminal := t.State == "stopped" || t.State == "ended"
 		switch {
-		case s.public.Protocol == "vela" && t.DecoderError:
+		case t.DecoderError:
 			b.notePlayerStartupVideoFailure(ctx, s, false)
 		case s.public.Protocol == "jellyfin" && t.SourceError && terminal:
 			b.notePlayerStartupVideoFailure(ctx, s, true)
-		case t.DecoderError || terminal:
-			b.noteStartupVideoFailure(ctx, s)
 		}
 		if t.SourceError {
 			b.notePlayerFailure(s, terminal)
@@ -2402,8 +2401,8 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		return nil
 	}
 	if mediaBrowserStopWithoutProgress(s.public.Protocol, t) {
-		if !t.SourceError {
-			b.noteStartupVideoFailure(ctx, s)
+		if !t.SourceError && !t.DecoderError {
+			b.saveStartupRetryFailure(ctx, s)
 		}
 		return b.stopLocked(ctx, s)
 	}
@@ -2524,7 +2523,7 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	}
 	if t.State == "stopped" {
 		if !t.SourceError && !t.DecoderError {
-			b.noteStartupVideoFailure(ctx, s)
+			b.saveStartupRetryFailure(ctx, s)
 		}
 		return b.stopLocked(ctx, s)
 	}
@@ -2737,8 +2736,6 @@ func (b *Broker) ReportItemProgress(ctx context.Context, a frontend.SessionAcces
 					s.matchesMediaSource(t.MediaSourceHandle, t.DefaultSource) {
 					if s.public.Protocol == "jellyfin" {
 						b.notePlayerStartupVideoFailure(ctx, s, true)
-					} else {
-						b.noteStartupVideoFailure(ctx, s)
 					}
 				}
 				b.notePlayerFailure(s, true)
@@ -2916,7 +2913,6 @@ func (b *Broker) stopSessionLocked(ctx context.Context, s *brokerSession, retire
 	if !ok {
 		return nil
 	}
-	b.saveStartupRetryFailure(ctx, s)
 	if s.sourcePinned {
 		if pins, ok := b.deps.Playback.(core.PlaybackRevisionPin); ok {
 			pins.UnpinSourceRevision(s.playID)

@@ -43,7 +43,7 @@ func TestStartupRecoveryUsesOnlyTheFailedSource(t *testing.T) {
 					Source: &revisionSource{id: "first-release", name: "episode.mkv", size: 1024}}
 				binding := &brokerSession{public: frontend.Session{Protocol: client.protocol, ViewerID: viewer.ID, Device: device, Item: episode}, caps: caps}
 				// Simulate an observation created by the previous device-wide policy.
-				b.rememberStartupVideoFailure(ctx, binding, "", startupAVCEncode, 1080)
+				b.rememberStartupVideoFailure(ctx, binding, "", startupAVCEncode, 1080, "test observation")
 				tryRecovery := func(ps *core.PlaySession) (frontend.PlanRequest, bool) {
 					req := frontend.PlanRequest{Protocol: client.protocol, Viewer: viewer, Device: device, Item: ps.Key, Caps: caps,
 						Intent: frontend.PlayIntent{Options: core.DecideOptions{DirectStream: true, Protocol: core.ProtocolHLS}}}
@@ -55,7 +55,7 @@ func TestStartupRecoveryUsesOnlyTheFailedSource(t *testing.T) {
 				}
 
 				prefix := startupFailurePrefix(failedSource)
-				b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080)
+				b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
 				retry := *failedSource
 				retry.ID = "new-play"
 				if req, recovered := tryRecovery(&retry); !recovered || !req.Caps.StartupAVC ||
@@ -143,7 +143,7 @@ func TestStartupFailureLifetimeAndDeclaration(t *testing.T) {
 			ps := &core.PlaySession{ID: "play", Info: core.MediaInfo{Streams: []core.StreamInfo{{Type: "video", Codec: "h264", Width: 1920, Height: 1080}}}}
 			prefix := startupFailurePrefix(ps)
 			b.storePlayCaps(ctx, key.viewer, key.protocol, key.device, caps)
-			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080)
+			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
 			req := frontend.PlanRequest{Viewer: viewer, Protocol: key.protocol, Device: device, Item: item, Caps: caps}
 			req.Intent.Options.UserSelectedQuality = true
 			if b.applyStartupRecovery(ctx, &req, ps, ps.Info, core.Decision{Kind: core.DecisionDirectPlay}, nil) {
@@ -161,14 +161,14 @@ func TestStartupFailureLifetimeAndDeclaration(t *testing.T) {
 			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, caps.Version); len(got) != 0 {
 				t.Fatalf("expired failure survived: %v", got)
 			}
-			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080)
+			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
 			b.refreshStartupClientVersion(ctx, key.viewer, key.protocol, key.device, "8.5.13")
 			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, "8.5.13"); len(got) != 0 {
 				t.Fatalf("updated app inherited a failure: %v", got)
 			}
 			caps.Version = "8.5.13"
 			binding.caps = caps
-			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080)
+			b.rememberStartupVideoFailure(ctx, binding, prefix, startupAVCEncode, 1080, "test observation")
 			caps.VideoCodecs = []string{"h264"}
 			b.storePlayCaps(ctx, key.viewer, key.protocol, key.device, caps)
 			if got := b.startupVideoFailuresForVersion(ctx, key, prefix, caps.Version); len(got) != 0 {
@@ -187,7 +187,7 @@ func TestVelaExplicitStartupFailures(t *testing.T) {
 	}{
 		{name: "decoder report", want: true},
 		{name: "decoder report after a large header", bytes: 5 << 20, want: true},
-		{name: "retry after delivery", retry: true, bytes: 1024, want: true},
+		{name: "retry after headers uses an attempt-local fallback", retry: true, bytes: 1024},
 		{name: "retry before delivery", retry: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -240,7 +240,7 @@ func TestVelaExplicitStartupFailures(t *testing.T) {
 				binding.format = frontend.StreamHLS
 				binding.decision = core.Decision{Kind: core.DecisionRemux, VideoCopy: true, AudioCopy: true}
 				_, err := b.StartStream(ctx, access, session.ID, frontend.StreamRequest{Format: frontend.StreamHLS, StartupRetry: true})
-				if !tc.want && !errors.Is(err, core.ErrNotAvailable) {
+				if tc.bytes == 0 && !errors.Is(err, core.ErrNotAvailable) {
 					t.Fatalf("retry without delivery returned %v", err)
 				}
 			} else if err := b.Report(ctx, access, session.ID, frontend.Timeline{State: "buffering", DecoderError: true}); err != nil {

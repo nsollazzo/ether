@@ -93,7 +93,11 @@ func TestNoteClientStartupRetryServerUploadBudgetAndDeliveryDecision(t *testing.
 			t.Fatalf("upload budget drop recorded failure: %v", got)
 		}
 
-		// A client-requested drop below the upload budget still counts.
+		// A client-requested drop below the upload budget still counts
+		// after the first media was delivered promptly.
+		ps.StartupMediaServed = true
+		ps.Experience.RequestedAt = time.Now().Add(-time.Second)
+		ps.FirstStartupMediaAt = time.Now()
 		req.Caps.UploadBudgetCapKbps = 0
 		req.Intent.Options.MaxBitrateKbps = 4000
 		b.noteClientStartupRetry(req, ps, "sess-1")
@@ -109,6 +113,9 @@ func TestNoteClientStartupRetryServerUploadBudgetAndDeliveryDecision(t *testing.
 		b := newBroker(ps, "plex", core.DecideOptions{DirectPlay: true, DirectStream: true, MaxBitrateKbps: 12000},
 			core.Decision{Kind: core.DecisionDirectPlay, VideoCopy: true, BitrateKbps: 10000}, prevCaps)
 
+		ps.StartupMediaServed = true
+		ps.Experience.RequestedAt = time.Now().Add(-time.Second)
+		ps.FirstStartupMediaAt = time.Now()
 		req := frontend.PlanRequest{
 			Protocol: "plex", Viewer: viewer, Item: item, Device: device,
 			Caps:   core.ClientCaps{Remote: true, UploadBudgetCapKbps: 11000},
@@ -125,7 +132,9 @@ func TestNoteClientStartupRetryServerUploadBudgetAndDeliveryDecision(t *testing.
 		delivered := core.Decision{Kind: core.DecisionDirectPlay, VideoCopy: true, AudioCopy: true}
 		ps := &core.PlaySession{ID: "play-3", Key: item, BytesServed: 1024, Experience: &core.PlayExperience{Requested: true},
 			Info: info, DeliveryDecision: &delivered}
-		ps.Experience.RequestedAt = time.Now().Add(time.Hour)
+		ps.Experience.RequestedAt = time.Now().Add(-time.Second)
+		ps.StartupMediaServed = true
+		ps.FirstStartupMediaAt = time.Now()
 		b := newBroker(ps, "jellyfin", core.DecideOptions{DirectPlay: true, DirectStream: true},
 			core.Decision{Kind: core.DecisionRemux, VideoCopy: true}, core.ClientCaps{})
 
