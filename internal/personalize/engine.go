@@ -524,8 +524,12 @@ func (e *Engine) SectionHubs(ctx context.Context, user *core.User, t core.MediaT
 // Taste, Same Vibe Under 105 Minutes, and high-affinity craft/auteur matches)
 // when the viewer's model is warm.
 func (e *Engine) Related(ctx context.Context, user *core.User, key core.RatingKey, limit int) ([]core.Hub, error) {
-	ctx, cancel := core.WithDetailEnrichment(core.WithCatalogViewer(ctx, user))
-	defer cancel()
+	ctx = core.WithCatalogViewer(ctx, user)
+	if !core.DetailEnrichment(ctx) {
+		var cancel context.CancelFunc
+		ctx, cancel = core.WithDetailEnrichment(ctx)
+		defer cancel()
+	}
 	m := e.readyViewerModel(user)
 	excluded, signature, err := e.exclusions(ctx, user)
 	if err != nil {
