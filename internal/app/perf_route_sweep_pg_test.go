@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
@@ -94,6 +95,7 @@ func openRouteSweepPGFixture(t *testing.T, ctx context.Context, dir, name string
 	if err != nil {
 		t.Fatal(fmt.Errorf("minting credentials in restored %s fixture: %w", name, err))
 	}
+	analyzeRouteSweepPostgres(t, ctx, db)
 	cfg, err := config.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -106,4 +108,14 @@ func openRouteSweepPGFixture(t *testing.T, ctx context.Context, dir, name string
 		t.Fatal(err)
 	}
 	return viewers
+}
+
+// pg_dump omits planner statistics. Analyze both the restored artifact and
+// the in-run copy after loading the fixture and minting its credentials, before
+// app startup and before the database becomes a template for the replicas.
+func analyzeRouteSweepPostgres(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	if _, err := db.ExecContext(ctx, `ANALYZE`); err != nil {
+		t.Fatalf("analyzing PostgreSQL route sweep fixture: %v", err)
+	}
 }

@@ -33,17 +33,24 @@ func TestBuildRouteSweepSQLiteFixtures(t *testing.T) {
 			t.Parallel()
 			start := time.Now()
 			ctx := t.Context()
-			db, err := store.Open(ctx, t.TempDir())
+			source := t.TempDir()
+			db, err := store.Open(ctx, source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer db.Close()
 			generatePerfScale(t, ctx, db, scale)
 			seedPerfRouteScale(t, ctx, db, scale)
-			// Generate already ran ANALYZE, as in the local sweep. Export
-			// its statistics and all committed rows into a single file.
-			if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, filepath.Join(dir, name+".db")); err != nil {
-				t.Fatal(err)
+			// Keep the analyzed database verbatim, including its statistics
+			// and rowids. Checkpoint before copying just the main file.
+			if err := store.CheckpointFull(ctx, db); err != nil {
+				t.Fatalf("checkpointing SQLite fixture: %v", err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatalf("closing SQLite fixture: %v", err)
+			}
+			if err := cloneFile(filepath.Join(source, "ether.db"), filepath.Join(dir, name+".db")); err != nil {
+				t.Fatalf("exporting SQLite fixture: %v", err)
 			}
 			t.Logf("%s: exported %d catalogue rows in %s", name, scale.Rows(), time.Since(start).Round(time.Millisecond))
 		})

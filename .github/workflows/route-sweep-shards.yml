@@ -84,8 +84,7 @@ jobs:
             docker cp "$scale.dump" "$PG_CONTAINER:/tmp/$scale.dump" || return
             docker exec "$PG_CONTAINER" createdb -U ether "$database" || return
             docker exec -e PGOPTIONS="-c synchronous_commit=off -c maintenance_work_mem=128MB" "$PG_CONTAINER" \
-              pg_restore -U ether --exit-on-error --jobs=2 --dbname="$database" "/tmp/$scale.dump" || return
-            docker exec "$PG_CONTAINER" vacuumdb -U ether --analyze-only --jobs=2 "$database"
+              pg_restore -U ether --exit-on-error --jobs=2 --dbname="$database" "/tmp/$scale.dump"
           }
           restore_fixture small &
           small=$!
@@ -95,7 +94,7 @@ jobs:
           wait "$small" || status=1
           wait "$large" || status=1
           if [ "$status" -ne 0 ]; then exit "$status"; fi
-          printf 'Restored and analyzed both fixtures in %ss\n' "$((SECONDS - start))"
+          printf 'Restored both fixtures in %ss\n' "$((SECONDS - start))"
       - name: Replay client requests at both library sizes
         id: replay
         env:

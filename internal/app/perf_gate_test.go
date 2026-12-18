@@ -543,6 +543,11 @@ func seedPerfRouteScale(t *testing.T, ctx context.Context, db *sql.DB, scale per
 	if err := seedRouteSweep(ctx, db, scale); err != nil {
 		t.Fatal(err)
 	}
+	// Generate analyzed the base catalogue before the route-specific writes.
+	// Both fixture paths reopen the database with these final statistics.
+	if _, err := db.ExecContext(ctx, `ANALYZE`); err != nil {
+		t.Fatalf("analyzing seeded SQLite route sweep fixture: %v", err)
+	}
 }
 
 func seedPerfScale(t *testing.T, ctx context.Context, dir, name string, scale perfharness.Scale, sweep bool) ([]perfharness.Viewer, map[string]int) {
@@ -972,6 +977,14 @@ func perfGatePostgres(t *testing.T, ctx context.Context, dir, name, rawURL strin
 	u.RawQuery = q.Encode()
 	if err := clusterconfig.Init(ctx, clusterconfig.InitOptions{DataDir: dir, DatabaseURL: u.String()}); err != nil {
 		t.Fatal(err)
+	}
+	if dedicated {
+		db, err := store.OpenPostgresMonitor(u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		analyzeRouteSweepPostgres(t, ctx, db)
 	}
 	ready = true
 	return drop
