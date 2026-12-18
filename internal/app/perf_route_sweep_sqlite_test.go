@@ -82,14 +82,19 @@ func sealRouteSweepSQLiteFixture(t *testing.T, ctx context.Context, a *App, fixt
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, "PRAGMA analysis_limit=0; ANALYZE"); err != nil {
-		conn.Close()
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "PRAGMA analysis_limit=0"); err != nil {
+		t.Fatalf("enabling full SQLite fixture analysis: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, "ANALYZE"); err != nil {
 		t.Fatalf("analyzing complete SQLite route sweep fixture: %v", err)
 	}
 	fixture.PlannerDigest, err = routeSweepPlannerDigest(ctx, conn)
-	conn.Close()
 	if err != nil {
 		t.Fatalf("fingerprinting SQLite planner statistics: %v", err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := store.CheckpointFull(ctx, a.db); err != nil {
 		t.Fatalf("checkpointing SQLite fixture: %v", err)
@@ -150,8 +155,14 @@ func routeSweepPlannerDigest(ctx context.Context, conn *sql.Conn) (string, error
 		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?)", table.name).Scan(&present); err != nil {
 			return "", err
 		}
-		if !present && table.name == "sqlite_stat1" {
-			return "", fmt.Errorf("%s is missing after ANALYZE", table.name)
+		if !present {
+			var stat4Enabled bool
+			if err := conn.QueryRowContext(ctx, "SELECT sqlite_compileoption_used('ENABLE_STAT4')").Scan(&stat4Enabled); err != nil {
+				return "", err
+			}
+			if table.name == "sqlite_stat1" || stat4Enabled {
+				return "", fmt.Errorf("%s is missing after ANALYZE", table.name)
+			}
 		}
 		if err := encode.Encode([]any{table.name, present}); err != nil {
 			return "", err

@@ -543,8 +543,8 @@ func seedPerfRouteScale(t *testing.T, ctx context.Context, db *sql.DB, scale per
 	if err := seedRouteSweep(ctx, db, scale); err != nil {
 		t.Fatal(err)
 	}
-	// Generate analyzed the base catalogue before the route-specific writes.
-	// Both fixture paths reopen the database with these final statistics.
+	// Refresh the bulk-load statistics before the app seeds the rest of the
+	// fixture. The SQLite export runs its final ANALYZE after those writes.
 	if _, err := db.ExecContext(ctx, `ANALYZE`); err != nil {
 		t.Fatalf("analyzing seeded SQLite route sweep fixture: %v", err)
 	}
@@ -618,16 +618,18 @@ func runPerfScale(t *testing.T, name string, scale perfharness.Scale, quick bool
 	if restoredSweep {
 		installRouteSweepPGFixtureKey(t, dir, name)
 	}
-	configurePerfScale(t, dir, sweep, ports)
+	sqliteFixtures := os.Getenv(routeSweepSQLiteFixturesEnv)
+	sqliteArtifact := sweep && sqliteFixtures != ""
+	if !sqliteArtifact {
+		configurePerfScale(t, dir, sweep, ports)
+	}
 	var viewers []perfharness.Viewer
 	var fixture routeSweepFixture
-	sqliteArtifact := sweep && os.Getenv(routeSweepSQLiteFixturesEnv) != ""
 	var caps map[string]int
 	if restoredSweep {
 		viewers = openRouteSweepPGFixture(t, ctx, dir, name)
 	} else if sqliteArtifact {
-		fixture = openRouteSweepSQLiteFixture(t, ctx, dir, name, os.Getenv(routeSweepSQLiteFixturesEnv))
-		viewers = fixture.Viewers
+		fixture = openRouteSweepSQLiteFixture(t, ctx, dir, name, sqliteFixtures)
 	} else {
 		viewers, caps = seedPerfScale(t, ctx, dir, name, scale, sweep)
 		if pg := os.Getenv(PerfGatePGEnv); pg != "" {

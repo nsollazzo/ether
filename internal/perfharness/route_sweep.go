@@ -337,6 +337,9 @@ func (r *Runner) SweepRoutes(ctx context.Context, owner, portal Viewer, inventor
 				}
 				step := request.step
 				step.Name = request.key.Method + " " + request.key.Pattern
+				// Discovery is complete. Keep the request parameters fixed
+				// across the cold request, warm-up, and warm sample.
+				step.Discover = nil
 				predecessorUnsettled := false
 				for _, phase := range request.phases() {
 					var warmErr error
@@ -398,9 +401,8 @@ func (r *Runner) SweepRoutes(ctx context.Context, owner, portal Viewer, inventor
 
 // Replay the same method, viewer and parameters once after the cold sample
 // at each scale. Trace joins the handler and its publishers before the next
-// request starts. The warm-up cannot replace handles used by the sample.
+// request starts.
 func (r *Runner) warmSweepRequest(ctx context.Context, request sweepRequest, s *session, step Step, worker SweepWorker) error {
-	step.Discover = nil
 	res := r.doAt(ctx, "sweep-warmup", request.client, s, step, worker.Port)
 	trace, _, err := worker.Trace(res.Tag)
 	switch {

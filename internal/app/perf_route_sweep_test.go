@@ -565,7 +565,7 @@ func copyRouteSweepFiles(src, dst string) error {
 		switch {
 		case entry.IsDir():
 			return os.MkdirAll(target, 0o700)
-		case strings.HasPrefix(rel, "ether.db") || rel == "trace.jsonl":
+		case strings.HasPrefix(rel, "ether.db") || rel == "trace.jsonl" || rel == routeSweepFixtureMetadata:
 			return nil
 		case entry.Type() == fs.ModeSymlink:
 			link, err := os.Readlink(path)
