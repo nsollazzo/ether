@@ -2309,7 +2309,7 @@ func (s *Server) handlePostplay(w http.ResponseWriter, r *http.Request) {
 	count := countParam(r, 12)
 	mc := hubContainer()
 	mc.SetSyncProjection(false)
-	mc.Hub, err = frontend.AssemblePostPlay(ctx, s.postPlaySelection(ctx, pr, k, !s.viewerRestricted(pr.User)), pr.User, k, count,
+	mc.Hub, err = frontend.AssemblePostPlay(ctx, s.postPlaySelection(ctx, pr, k, !s.viewerRestricted(pr.User)), pr.User, k, count, optionalPlexReadBudget,
 		func() (frontend.RatingKey, model.Hub, bool) {
 			hub, ok := s.upNextHub(ctx, pr, k)
 			if !ok {

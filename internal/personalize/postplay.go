@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,8 +17,9 @@ import (
 // Personalized post-play "hook queue" (roadmap item #30). Instead of
 // generic TMDB related order, candidates from the similar, franchise-next
 // and because-you-watched pools are ranked per viewer. The next franchise
-// entry leads, followed by related titles (same kind first) and then
-// same-kind fallbacks. Within each group, picks are ranked by
+// entry leads, followed by other franchise titles, similar titles, and
+// recommendations for the watched title. Personal picks fill the rest.
+// Within each group, picks are ranked by
 //
 //	score = tasteFactor × similarityFactor × runtimeFactor
 //
@@ -40,8 +42,11 @@ const (
 
 // PostPlay implements core.PostPlayer.
 func (e *Engine) PostPlay(ctx context.Context, user *core.User, justWatched core.RatingKey, hc core.HubContext, limit int) ([]core.PostPlayPick, error) {
-	ctx, cancel := core.WithDetailEnrichment(ctx)
-	defer cancel()
+	if !core.DetailEnrichment(ctx) {
+		var cancel context.CancelFunc
+		ctx, cancel = core.WithDetailEnrichment(ctx)
+		defer cancel()
+	}
 	picks, err := e.BuildPostPlay(ctx, user, justWatched, hc, limit)
 	if ctx.Err() != nil {
 		return nil, nil
@@ -130,48 +135,59 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 	}
 	now := hc.Now
 
-	// Candidate pools, remembering which pool vouched for each title.
+	const (
+		fallback = iota
+		relatedOtherKind
+		relatedSameKind
+		recommended
+		similar
+		franchise
+		nextInFranchise
+	)
 	type cand struct {
-		t              core.Title
-		fromSimilar    bool
-		fromCollection bool
+		t      core.Title
+		source int
 	}
-	pool := map[core.RatingKey]*cand{}
-	add := func(items []core.Title, similar, collection bool) {
+	pool := map[core.RatingKey]cand{}
+	add := func(items []core.Title, source int) {
 		for _, t := range items {
 			if t.Key == tk || t.Key == justWatched || excluded.contains(&t) {
 				continue
 			}
-			c := pool[t.Key]
-			if c == nil {
-				c = &cand{t: t}
-				pool[t.Key] = c
+			if c, ok := pool[t.Key]; !ok || source > c.source {
+				pool[t.Key] = cand{t: t, source: source}
 			}
-			c.fromSimilar = c.fromSimilar || similar
-			c.fromCollection = c.fromCollection || collection
 		}
 	}
-	if items, err := e.catalog.Similar(ctx, tk, 40); err == nil {
-		add(items, true, false)
+	var collection []core.Title
+	if src.CollectionID != 0 {
+		var err error
+		if stored, ok := e.catalog.(interface {
+			DetailCollection(context.Context, *core.User, int64) (string, []core.Title, error)
+		}); ok {
+			_, collection, err = stored.DetailCollection(ctx, user, src.CollectionID)
+		} else {
+			_, collection, err = e.catalog.Collection(ctx, src.CollectionID)
+		}
+		if err == nil {
+			add(collection, franchise)
+		} else {
+			collection = nil
+		}
+	}
+	if stored, ok := e.catalog.(interface {
+		DetailMatches(context.Context, *core.User, core.RatingKey) ([]core.Title, []core.Title, error)
+	}); ok {
+		matches, recommendations, err := stored.DetailMatches(ctx, user, tk)
+		add(matches, similar)
+		add(recommendations, recommended)
+		if err != nil {
+			e.log.Debug("postplay: related lists failed", "key", tk, "err", err)
+		}
+	} else if items, err := e.catalog.Similar(ctx, tk, 40); err == nil {
+		add(items, similar)
 	} else {
 		e.log.Debug("postplay: similar failed", "key", tk, "err", err)
-	}
-	// Franchise: the next unwatched entry of the same TMDB collection.
-	var franchiseNext core.RatingKey
-	if src.CollectionID != 0 {
-		if _, items, err := e.catalog.Collection(ctx, src.CollectionID); err == nil {
-			add(items, false, true)
-			seenSelf := false
-			for _, t := range items {
-				if t.Key == tk {
-					seenSelf = true
-					continue
-				}
-				if seenSelf && franchiseNext == 0 && !excluded.contains(&t) && !e.postplayWatched(ctx, user, ts, &t, now) {
-					franchiseNext = t.Key
-				}
-			}
-		}
 	}
 	// Because-you-watched and friends: the model's own fresh candidate
 	// rows are a ready-made, already-filtered pool.
@@ -186,7 +202,7 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 			for _, it := range r.items {
 				items = append(items, it.t)
 			}
-			add(items, false, false)
+			add(items, fallback)
 		}
 	}
 	// Watch statuses in one batch for the watched/rewatch filter.
@@ -203,12 +219,32 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 	allowed := e.allowedFor(user)
 	budget := ts.stopBudgetMinutes(hc, now)
 
-	const (
-		fallback = iota
-		relatedOtherKind
-		relatedSameKind
-		nextInFranchise
-	)
+	// A mirror may have parts without a stored row for the watched title.
+	// Use its release date to find the next eligible part in either case.
+	var franchiseNext *core.Title
+	seenSelf := false
+	if len(collection) > 0 {
+		collection = slices.Clone(collection)
+		if !slices.ContainsFunc(collection, func(t core.Title) bool { return t.Key == tk }) {
+			collection = append(collection, *src)
+		}
+		sort.SliceStable(collection, func(i, j int) bool { return collection[i].Released.Before(collection[j].Released) })
+	}
+	for _, t := range collection {
+		if t.Key == tk {
+			seenSelf = true
+			continue
+		}
+		if !seenSelf || t.Released.After(now) || excluded.contains(&t) || t.Key == justWatched {
+			continue
+		}
+		if watched, rewatch := postplaySeen(ts, statuses[t.Key], &t, now); watched && !rewatch {
+			continue
+		}
+		franchiseNext = &t
+		break
+	}
+
 	type rankedPick struct {
 		core.PostPlayPick
 		priority int
@@ -231,7 +267,7 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 		if e.opts.Allowed != nil && !e.opts.Allowed(user, t) {
 			continue
 		}
-		next := franchiseNext != 0 && t.Key == franchiseNext
+		next := franchiseNext != nil && t.Key == franchiseNext.Key
 		if watched, rewatch := postplaySeen(ts, statuses[t.Key], t, now); watched && !(rewatch || next) {
 			continue
 		}
@@ -241,18 +277,18 @@ func (e *Engine) rankPostPlay(ctx context.Context, user *core.User, justWatched,
 		if sim > 0 {
 			sim = similarityWithYear(src, t, sim)
 		}
-		if c.fromCollection {
-			sim = math.Max(sim, 0.15)
-		}
-		if c.fromSimilar {
-			sim = math.Max(sim, 0.3)
-		}
 		sameKind := t.Type == src.Type
-		priority := fallback
+		priority := c.source
 		switch {
 		case next:
 			priority = nextInFranchise
 			sim = math.Max(sim, 0.95)
+		case c.source == franchise:
+			sim = math.Max(sim, 0.15)
+		case c.source == similar:
+			sim = math.Max(sim, 0.3)
+		case c.source == recommended:
+			sim = math.Max(sim, 0.15)
 		case sim > 0 && sameKind:
 			priority = relatedSameKind
 		case sim > 0:
@@ -322,18 +358,6 @@ func postplaySeen(ts *Taste, ws core.WatchStatus, t *core.Title, now time.Time) 
 		return true, false
 	}
 	return false, false
-}
-
-// postplayWatched is the single-title variant used while walking a
-// franchise in order (before the batch status lookup exists).
-func (e *Engine) postplayWatched(ctx context.Context, user *core.User, ts *Taste, t *core.Title, now time.Time) bool {
-	ctx = core.WithCatalogViewer(ctx, user)
-	var ws core.WatchStatus
-	if e.state != nil {
-		ws, _ = e.state.Get(ctx, user.ID, t.Key)
-	}
-	watched, rewatch := postplaySeen(ts, ws, t, now)
-	return watched && !rewatch
 }
 
 // titleSimilarity is the feature overlap between two titles in 0..1:
