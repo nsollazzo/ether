@@ -1121,7 +1121,68 @@ func (m *Manager) selectInitialSource(ctx context.Context, s *session, profile c
 			// the enclosing startup timeout.
 			attemptOpenCtx = renewPlayHealthDeadline(openCtx)
 		}
-		g, err := m.openInitialGeneration(attemptOpenCtx, s, res, fallback, cached)
+		var g *generation
+		var err error
+		shortUnverifiedOpen := false
+		if res.DeferredPlaybackHealth && auto && !pinned && !fromResume && !needsAudioProbe &&
+			boundedStartup(ctx, s.caps) && core.ExplicitPlay(ctx) && s.offlineOriginal == nil &&
+			s.caps.BroadcastReadyRelease == "" && !s.isKind() && fallbackGen == nil {
+			budget := failoverRaceWidth
+			if m.opts.MaxAttempts > 0 {
+				budget = min(budget, m.opts.MaxAttempts-attempt)
+			}
+			shortUnverifiedOpen = budget > 1 && len(res.Alternates) > 0
+			if cands := s.unverifiedRaceCandidates(res); budget > 1 && len(cands) > 1 {
+				raceCtx := context.WithValue(attemptOpenCtx, verifiedAlternatesKey{}, verifiedAlternates)
+				raceCtx = context.WithValue(raceCtx, initialUnverifiedKey{}, &initialUnverified{res: res, cached: cached})
+				out := m.raceInitialAlternates(raceCtx, s, profile, tried, audioRejected, cands, fallback, budget, budget)
+				g, err = out.g, out.primaryErr
+				cooldown.Add(out.cooldown)
+				openFailuresSettled = openFailuresSettled && !out.unsettled
+				if out.attempted > 0 {
+					allUncached = allUncached && out.allUncached
+					searchIncomplete = searchIncomplete || !settledOpenFailure(out.lastErr)
+				}
+				if g == nil && out.fallbackGen != nil {
+					g, err = out.fallbackGen, nil
+				}
+				if g == nil && err == nil {
+					err = out.databaseErr
+				}
+				if out.attempted > 0 {
+					// The normal loop charges the candidate carried forward.
+					attempt += out.attempted
+					if g == nil && out.primaryErr != nil || out.fallbackGen != nil {
+						attempt--
+					}
+				}
+				for _, rejected := range out.audioRejected {
+					if g == nil || rejected.ID != g.releaseID() {
+						audioRejected = append(audioRejected, rejected)
+					}
+				}
+				for _, failed := range out.failed {
+					if (g != nil && failed != g.releaseID()) || (g == nil && failed != res.Release.ID) {
+						tried = append(tried, failed)
+					}
+				}
+				if g != nil {
+					g.res.Alternates = withoutTried(res.Alternates, append(slices.Clone(tried), g.releaseID()))
+					g.res.VideoCopyAlternates = res.VideoCopyAlternates
+					g.res.VerifiedAlternates = res.VerifiedAlternates
+					g.res.ValidationFallback = res.ValidationFallback
+				}
+			}
+		}
+		if g == nil && err == nil {
+			cancelOpen := func() {}
+			if shortUnverifiedOpen {
+				attemptOpenCtx, cancelOpen = context.WithTimeout(attemptOpenCtx, unverifiedStartupOpenBudget)
+				attemptOpenCtx = stream.WithOpeningRepairBudget(attemptOpenCtx, unverifiedStartupRepairBudget)
+			}
+			g, err = m.openInitialGeneration(attemptOpenCtx, s, res, fallback, cached)
+			cancelOpen()
+		}
 		finishOpen()
 		if transientDatabaseOpen(err) {
 			if fallbackGen != nil {

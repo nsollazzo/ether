@@ -69,10 +69,26 @@ func (e *Engine) repairFailedSegment(ctx context.Context, r *release, pf *posted
 	if !repairErasure(err) || ctx.Err() != nil || r.repairParity(pf) {
 		return nil, err
 	}
+	budget, _ := ctx.Value(planRepairBudgetKey{}).(time.Duration)
+	bounded := budget > 0 && i == 0 && isMissing(err)
+	if bounded {
+		// An all-provider miss has already exhausted the posted alternatives.
+		// If parity is present, try it briefly. An interrupted repair is
+		// inconclusive so a later open can still recover the release.
+		if len(r.repairMetadataCandidates()) == 0 {
+			return nil, err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
+	}
 	// Dependency fetches are not the article the foreground reader awaits.
 	fo.windowRead = windowRead{}
 	if fixed, ok := e.repairArticle(ctx, r, pf, i, prio, fo); ok {
 		return fixed, nil
+	}
+	if bounded && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return nil, err
 }

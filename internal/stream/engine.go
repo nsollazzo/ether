@@ -501,6 +501,15 @@ func (e *Engine) OpenForProbe(ctx context.Context, releaseID string, data []byte
 	return &probeSource{source: src, ctx: ctx}, nil
 }
 
+type openingRepairBudgetKey struct{}
+type planRepairBudgetKey struct{}
+
+// WithOpeningRepairBudget bounds repair of a missing volume head during
+// opening. Playback reads and ordinary opens retain their repair allowance.
+func WithOpeningRepairBudget(ctx context.Context, budget time.Duration) context.Context {
+	return context.WithValue(ctx, openingRepairBudgetKey{}, budget)
+}
+
 func (e *Engine) openRelease(ctx context.Context, releaseID, feedbackID string, rel *release) (core.MediaSource, error) {
 	openStart := debuggate.Start(ctx, e.log)
 	liveStart, missingStart := rel.liveArticles.Load(), rel.missingEpoch.Load()
@@ -509,7 +518,11 @@ func (e *Engine) openRelease(ctx context.Context, releaseID, feedbackID string, 
 	if core.DiscPrewarm(ctx) {
 		priority = core.PriorityPrefetch
 	}
-	p, err := rel.ensurePlan(core.WithStreamKey(ctx, rel), priority, releaseID)
+	planCtx := core.WithStreamKey(ctx, rel)
+	if budget, _ := ctx.Value(openingRepairBudgetKey{}).(time.Duration); budget > 0 {
+		planCtx = context.WithValue(planCtx, planRepairBudgetKey{}, budget)
+	}
+	p, err := rel.ensurePlan(planCtx, priority, releaseID)
 	if err != nil {
 		e.release(rel)
 		if IsRejection(err) {

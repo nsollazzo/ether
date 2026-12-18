@@ -250,7 +250,7 @@ func (b *builder) orderRARVolumes(ctx context.Context, vols []*postedFile, opts 
 
 	v0, err := b.readRARHead(ctx, vols[0], seg0, opts.maxFetches, &fetches)
 	if err != nil {
-		if errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
+		if isMissing(err) || errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
 			return resWith(orderRARResult{vols: vols}), err
 		}
 		if errors.Is(err, archive.ErrCorrupt) || errors.Is(err, archive.ErrNotArchive) {
@@ -343,7 +343,7 @@ func (b *builder) orderRARVolumes(ctx context.Context, vols []*postedFile, opts 
 		}
 		v, err := b.readRARHead(ctx, vols[idx], seg, opts.maxFetches, &fetches)
 		if err != nil {
-			if errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
+			if isMissing(err) || errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
 				return resWith(orderRARResult{vols: vols, v0: v0}), err
 			}
 			if !errors.Is(err, archive.ErrCorrupt) && !errors.Is(err, archive.ErrNotArchive) {
@@ -513,6 +513,9 @@ func (b *builder) reorderByYEnc(ctx context.Context, vols []*postedFile, knownSe
 
 	v0, err := b.readRARHead(ctx, reordered[0], reorderedSegs[0], opts.maxFetches, fetches)
 	if err != nil {
+		if isMissing(err) {
+			return resWith(orderRARResult{vols: vols}), err
+		}
 		if errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
 			return resWith(orderRARResult{vols: reordered, kind: volumeOrderConcat, baseOff: baseOff, chunkLen: chunkLen, reordered: true}), err
 		}
@@ -634,7 +637,7 @@ func (b *builder) reorderByRARVolume(ctx context.Context, vols []*postedFile, kn
 		}
 		v, err := b.readRARHead(ctx, vols[i], segs[i], opts.maxFetches, fetches)
 		if err != nil {
-			if errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
+			if isMissing(err) || errors.Is(err, archive.ErrEncrypted) || errors.Is(err, archive.ErrPasswordRequired) {
 				return resWith(orderRARResult{vols: vols}), err
 			}
 			if errors.Is(err, archive.ErrCorrupt) || errors.Is(err, archive.ErrNotArchive) {
