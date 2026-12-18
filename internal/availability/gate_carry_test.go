@@ -1,6 +1,7 @@
 package availability
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,21 @@ import (
 // not a rejection: replacing or removing the indexer that opened a title's
 // gate must leave the earlier admission carried.
 func TestCarriedGateSurvivesRemovedSource(t *testing.T) {
+	testCarriedGateSurvivesSourceChange(t, "one", func(feed core.ReleaseFeed) core.ReleaseFeed {
+		feed.ID += "-direct"
+		return feed
+	})
+}
+
+func TestCarriedGateSurvivesLegacyFeedGenerationUpgrade(t *testing.T) {
+	testCarriedGateSurvivesSourceChange(t, strings.Repeat("a", 64), func(feed core.ReleaseFeed) core.ReleaseFeed {
+		feed.Generation = core.ReleaseFeedGenerationPrefix + strings.Repeat("b", 64)
+		return feed
+	})
+}
+
+func testCarriedGateSurvivesSourceChange(t *testing.T, generation string, change func(core.ReleaseFeed) core.ReleaseFeed) {
+	t.Helper()
 	x := setup(t)
 	t.Cleanup(x.s.Close)
 	ctx := t.Context()
@@ -31,6 +47,8 @@ func TestCarriedGateSurvivesRemovedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := x.f.sources[0]
+	old.Generation = generation
+	x.f.sources = []core.ReleaseFeed{old}
 	oldPolicy := x.s.currentGatePolicy()
 	if err := x.s.openGate(ctx, oldPolicy, movie.Key, old.ID, x.now.Unix()); err != nil {
 		t.Fatal(err)
@@ -41,13 +59,10 @@ func TestCarriedGateSurvivesRemovedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The same indexer is added again under a new id and the old entry is removed.
-	replacement := old
-	replacement.ID = old.ID + "-direct"
-	x.f.sources = []core.ReleaseFeed{replacement}
+	x.f.sources = []core.ReleaseFeed{change(old)}
 	newPolicy := x.s.currentGatePolicy()
 	if newPolicy == oldPolicy {
-		t.Fatal("replacing the indexer did not change the policy hash")
+		t.Fatal("the source change did not change the policy hash")
 	}
 
 	assertVisible := func(when string) {
@@ -69,7 +84,7 @@ func TestCarriedGateSurvivesRemovedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if closed != 0 {
-		t.Fatal("carry review closed the gate on evidence from a removed indexer")
+		t.Fatal("carry review closed the gate without current evidence")
 	}
 	assertVisible("after the carry review")
 }

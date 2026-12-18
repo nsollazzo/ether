@@ -14,6 +14,52 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+func TestFeedGenerationTracksResultChanges(t *testing.T) {
+	generation := func(cfg config.Indexer) string {
+		movies, tv := recentMovieAndTVCategories(cfg)
+		return feedGeneration(cfg, movies, tv)
+	}
+	cfg := config.Indexer{ID: "source", URL: "https://indexer.example/api?apikey=old", Enabled: true}
+	want := generation(cfg)
+	edited := cfg
+	edited.Name = "Renamed"
+	edited.URL = "https://indexer.example/api?apikey=new"
+	edited.APIKey = "new"
+	edited.Priority = 5
+	edited.DailyLimit = 60
+	edited.DailyGrabs = 10
+	edited.UnlimitedDailyLimit = true
+	edited.TimeoutSeconds = 12
+	edited.Enabled = false
+	edited.ProwlarrImport = &config.IndexerImport{}
+	edited.ProwlarrTagStopped = true
+	edited.MovieCategories = []int{2000}
+	edited.TVCategories = []int{5000}
+	if generation(edited) != want {
+		t.Fatal("bookkeeping edits changed the feed generation")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*config.Indexer)
+	}{
+		{"API path", func(c *config.Indexer) { c.URL = "https://indexer.example/api/newznab" }},
+		{"endpoint filter", func(c *config.Indexer) { c.URL = "https://indexer.example/api?filter=hd" }},
+		{"movie categories", func(c *config.Indexer) { c.MovieCategories = []int{2040} }},
+		{"TV categories", func(c *config.Indexer) { c.TVCategories = []int{5040} }},
+		{"protocol", func(c *config.Indexer) { c.Protocol = core.ProtocolTorrent }},
+		{"language", func(c *config.Indexer) { c.Language = "pt-BR" }},
+		{"backend", func(c *config.Indexer) { c.Kind = config.IndexerKindCardigann }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edited := cfg
+			tc.edit(&edited)
+			if generation(edited) == want {
+				t.Fatal("result-changing edit did not change the feed generation")
+			}
+		})
+	}
+}
+
 func TestRecentSharesAccountBudgetWithPlayback(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
