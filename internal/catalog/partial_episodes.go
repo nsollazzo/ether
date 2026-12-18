@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 type storedEpisodeListProof struct {
@@ -44,7 +45,7 @@ func (c *Catalog) storedEpisodeListProofs(ctx context.Context, shows []core.Rati
 	}
 	scope, args := c.keyMembership("s.show_key", false, canonical)
 	args = append(args, c.now().Unix())
-	rows, err := c.metadataReader(ctx).QueryContext(ctx, `SELECT s.show_key,s.season,s.child_count,
+	rows, err := store.QueryRead(ctx, c.metadataReader(ctx), `SELECT s.show_key,s.season,s.child_count,
 		CASE WHEN s.detail=1 AND s.child_count=(SELECT CASE WHEN MIN(e.episode)=1 AND MAX(e.episode)=s.child_count THEN COUNT(*) ELSE 0 END FROM catalog_titles e`+c.indexedBy("catalog_titles_show")+`
 			WHERE e.show_key=s.show_key AND e.type='episode' AND e.season=s.season
 			AND e.key<5000000000000000)

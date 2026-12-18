@@ -1013,17 +1013,19 @@ func (s *Service) partialGroupOrder(ctx context.Context, show core.RatingKey, pr
 	}
 	proof := *partial
 	proof.GroupNext = make(map[core.RatingKey]core.RatingKey)
-	group, err := s.group(ctx, pref.GroupID, ctx.Value(homeOrderReadKey{}) != nil)
+	group, err := s.group(ctx, pref.GroupID, true)
 	if err != nil || group.mapping == nil {
 		return &proof
 	}
 	var previous core.RatingKey
+	seen := make(map[core.RatingKey]bool)
 	for season := range group.mapping.Seasons() {
 		for episode := range season.Episodes() {
 			key := core.EpisodeKey(show.TMDB(), episode.Aired.Season, episode.Aired.Episode)
-			if episode.Aired.Season == 0 && pref.Specials == "hidden" {
+			if seen[key] || (episode.Aired.Season == 0 && pref.Specials == "hidden") {
 				continue
 			}
+			seen[key] = true
 			proof.GroupNext[previous] = key
 			previous = key
 		}

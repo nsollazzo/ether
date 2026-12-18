@@ -26,6 +26,11 @@ func ObservePartialEpisodeLists(ctx context.Context) (context.Context, func() bo
 	return context.WithValue(ctx, partialEpisodeObserverKey{}, &partial), partial.Load
 }
 
+func PartialEpisodeListsObserved(ctx context.Context) bool {
+	partial, _ := ctx.Value(partialEpisodeObserverKey{}).(*atomic.Bool)
+	return partial != nil && partial.Load()
+}
+
 func ReportPartialEpisodeList(ctx context.Context, show RatingKey) {
 	if partial, ok := ctx.Value(partialEpisodeObserverKey{}).(*atomic.Bool); ok {
 		partial.Store(true)

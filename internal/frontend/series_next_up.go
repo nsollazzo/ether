@@ -3,6 +3,7 @@ package frontend
 import (
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"time"
 
@@ -70,9 +71,7 @@ func SelectPartialNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumab
 	if selection.completed != nil {
 		previous = selection.completed.Key
 	}
-	for _, ep := range partialEpisodePrefix(eps, previous, partial, func(ep Title) bool {
-		return !st[ep.Key].ContinueFinished()
-	}) {
+	for ep := range partialSuccessors(eps, previous, partial) {
 		if !st[ep.Key].ContinueFinished() {
 			if unavailable == nil || !unavailable(&ep) {
 				return &ep
@@ -85,33 +84,30 @@ func SelectPartialNextEpisode(eps []Title, st map[RatingKey]WatchStatus, resumab
 
 // PartialEpisodeSuffix walks only the neighbors supported by the held list.
 func PartialEpisodeSuffix(eps []Title, previous RatingKey, partial *PartialEpisodeList) []Title {
-	return partialEpisodePrefix(eps, previous, partial, func(Title) bool { return false })
+	return slices.Collect(partialSuccessors(eps, previous, partial))
 }
 
-func partialEpisodePrefix(eps []Title, previous RatingKey, partial *PartialEpisodeList, stop func(Title) bool) []Title {
-	if len(eps) == 0 {
-		return nil
-	}
-	byKey := make(map[RatingKey]Title, len(eps))
-	for _, ep := range eps {
-		byKey[ep.Key] = ep
-	}
-	show := previous.TMDB()
-	if previous == 0 {
-		show = eps[0].Key.TMDB()
-	}
-	var out []Title
-	for {
-		key := partial.Successor(show, previous)
-		ep, held := byKey[key]
-		if key == 0 || !held {
-			return out
+func partialSuccessors(eps []Title, previous RatingKey, partial *PartialEpisodeList) iter.Seq[Title] {
+	return func(yield func(Title) bool) {
+		if len(eps) == 0 {
+			return
 		}
-		out = append(out, ep)
-		if stop(ep) {
-			return out
+		byKey := make(map[RatingKey]Title, len(eps))
+		for _, ep := range eps {
+			byKey[ep.Key] = ep
 		}
-		previous = key
+		show := previous.TMDB()
+		if previous == 0 {
+			show = eps[0].Key.TMDB()
+		}
+		for {
+			key := partial.Successor(show, previous)
+			ep, held := byKey[key]
+			if key == 0 || !held || !yield(ep) {
+				return
+			}
+			previous = key
+		}
 	}
 }
 

@@ -207,7 +207,7 @@ func (s *Server) parse(next http.Handler) http.Handler {
 		}
 		ctx := withRequest(r.Context(), pr)
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			ctx = frontend.WithClientRead(ctx)
+			ctx, _ = frontend.ObservePartialEpisodeLists(frontend.WithClientRead(ctx))
 		}
 		ctx = frontend.WithBrowseScope(ctx, browseScope(r, pr))
 		if s.plexMetaOn() {
@@ -600,6 +600,9 @@ func (s *Server) writeBody(w http.ResponseWriter, r *http.Request, status int, b
 	pr := FromContext(r.Context())
 	h := w.Header()
 	h.Set("Content-Type", pr.Format.ContentType())
+	if frontend.PartialEpisodeListsObserved(r.Context()) {
+		h.Set("Cache-Control", "no-store")
+	}
 	if h.Get("Cache-Control") == "" {
 		h.Set("Cache-Control", "no-cache")
 	}
