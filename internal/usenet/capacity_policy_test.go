@@ -17,32 +17,55 @@ import (
 func TestProviderCapacityPolicy(t *testing.T) {
 	t.Run("reply vocabulary", func(t *testing.T) {
 		for _, tc := range []struct {
-			provider, msg string
-			limit         bool
+			msg   string
+			limit bool
+			auth  bool
 		}{
-			{"Giganews", "(remote) gn;gn1296806: max number of simultaneous connections", true},
-			{"Giganews IP", "(remote) gn;gn1296806: max number of simultaneous IP addresses reached", true},
-			{"Newshosting", "Too many connections", true},
-			{"Eweka", "Maximum number of connections exceeded", true},
-			{"UsenetServer", "Connection limit reached", true},
-			{"Frugal", "Too many simultaneous connections", true},
-			{"session", "Account ALREADY LOGGED IN", true},
-			{"session", "Account in use", true},
-			{"capacity", "Maximum sessions exceeded", true},
-			{"capacity", "Simultaneous sessions exceeded", true},
-			{"password", "Authentication failed", false},
-			{"password", "Invalid username or password", false},
-			{"sequence", "Authentication commands issued out of sequence", false},
+			{msg: "max number of simultaneous connections", limit: true},
+			{msg: "max number of simultaneous IP addresses reached", limit: true},
+			{msg: "Too many connections", limit: true},
+			{msg: "Maximum number of connections exceeded", limit: true},
+			{msg: "Connection limit reached", limit: true},
+			{msg: "Too many simultaneous connections", limit: true},
+			{msg: "Account ALREADY LOGGED IN", limit: true},
+			{msg: "Account in use", limit: true},
+			{msg: "Maximum sessions exceeded", limit: true},
+			{msg: "Simultaneous sessions exceeded", limit: true},
+			{msg: "Service unavailable: too many connections", limit: true},
+			{msg: "Service unavailable: connection limit (20) reached", limit: true},
+			{msg: "All 50 connections are in use", limit: true},
+			{msg: "Concurrent connections exceeded", limit: true},
+			{msg: "Simultaneous connections exceeded", limit: true},
+			{msg: "Connections exceeded", limit: true},
+			{msg: "No connections available", limit: true},
+			{msg: "Account already in use", limit: true},
+			{msg: "Too many logins", limit: true},
+			{msg: "Too many users", limit: true},
+			{msg: "Too many clients", limit: true},
+			{msg: "Authentication failed", auth: true},
+			{msg: "Invalid username or password", auth: true},
+			{msg: "Authentication failed, closing connection", auth: true},
+			{msg: "Authentication failed: max 3 attempts per connection", auth: true},
+			{msg: "Too many failed login attempts", auth: true},
+			{msg: "Authentication commands issued out of sequence"},
 		} {
-			for _, code := range []int{481, 482, 502} {
+			for _, code := range []int{400, 481, 482, 502} {
 				err := &ProtocolError{Cmd: "AUTHINFO PASS", Code: code, Msg: tc.msg}
-				if errors.Is(err, ErrConnectionLimit) != tc.limit {
-					t.Errorf("%s %v: wrong capacity classification", tc.provider, err)
+				if isDialCapacityReply(err) != tc.limit {
+					t.Errorf("%v: wrong capacity classification", err)
 				}
-				wantAuth := !tc.limit && code != 502
+				wantAuth := tc.auth || !tc.limit && (code == 481 || code == 482)
 				if errors.Is(err, ErrAuthFailed) != wantAuth {
-					t.Errorf("%s %v: wrong credential classification", tc.provider, err)
+					t.Errorf("%v: wrong credential classification", err)
 				}
+			}
+		}
+	})
+	t.Run("generic 502 replies carry no capacity evidence", func(t *testing.T) {
+		for _, msg := range []string{"", "server busy", "access denied", "rate limit exceeded", "temporarily offline"} {
+			err := &ProtocolError{Cmd: "greeting", Code: 502, Msg: msg}
+			if isDialCapacityReply(err) || !errors.Is(err, ErrServiceUnavailable) {
+				t.Errorf("%v: want service refusal without capacity evidence", err)
 			}
 		}
 	})
@@ -50,7 +73,7 @@ func TestProviderCapacityPolicy(t *testing.T) {
 		s := nntptest.Start(t, nntptest.Options{Username: "user", Password: "pass"})
 		s.SetFault(func(cmd, arg string) nntptest.Fault {
 			if cmd == "AUTHINFO" && arg == "PASS pass" {
-				return nntptest.Fault{Code: 481, Text: "(remote) gn;gn1296806: max number of simultaneous IP addresses reached"}
+				return nntptest.Fault{Code: 481, Text: "max number of simultaneous IP addresses reached"}
 			}
 			return nntptest.Fault{}
 		})
@@ -73,7 +96,7 @@ func TestProviderCapacityPolicy(t *testing.T) {
 		s := nntptest.Start(t, nntptest.Options{Username: "user", Password: "pass"})
 		s.SetFault(func(cmd, arg string) nntptest.Fault {
 			if cmd == "AUTHINFO" && arg == "PASS pass" {
-				return nntptest.Fault{Code: 481, Text: "(remote) gn;gn1296806: max number of simultaneous connections"}
+				return nntptest.Fault{Code: 481, Text: "max number of simultaneous connections"}
 			}
 			return nntptest.Fault{}
 		})
@@ -104,7 +127,7 @@ func TestProviderCapacityPolicy(t *testing.T) {
 		}
 		s.SetFault(func(cmd, arg string) nntptest.Fault {
 			if cmd == "AUTHINFO" && arg == "PASS pass" {
-				return nntptest.Fault{Code: 481, Text: "(remote) gn;gn1296806: max number of simultaneous connections"}
+				return nntptest.Fault{Code: 481, Text: "max number of simultaneous connections"}
 			}
 			return nntptest.Fault{}
 		})

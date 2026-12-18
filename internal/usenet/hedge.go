@@ -367,9 +367,9 @@ func (f *Fetcher) startHedge(ctx context.Context, id string, groups []string, pr
 	go func() {
 		defer target.bodyWG.Done()
 		defer stop()
+		defer h.release(id)
 		start := debuggate.Start(hctx, f.log)
 		part, wire, err := target.hedgeBody(hctx, id, groups)
-		h.release(id)
 		if errors.Is(err, errHedgeDialSkipped) {
 			race.setTarget(nil)
 			out <- hedgeResult{err: err}

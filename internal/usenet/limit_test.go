@@ -305,6 +305,38 @@ func TestHandshakeBackoff(t *testing.T) {
 	}
 }
 
+func TestHandshakeFailureGroupRampsAfterFreshSuccess(t *testing.T) {
+	opts := Options{}
+	opts.limits.withDefaults()
+	p := &pool{o: &opts, live: maxPoolHandshakes}
+	p.limit.dialing = maxPoolHandshakes
+	p.limit.dialSequence = maxPoolHandshakes
+
+	if !p.dialFailed(1) {
+		t.Fatal("first failure did not start backoff")
+	}
+	deadline := p.limit.dialAfter
+	for seq := uint64(2); seq < maxPoolHandshakes; seq++ {
+		if p.dialFailed(seq) {
+			t.Fatalf("overlapping dial %d started another backoff step", seq)
+		}
+		p.releaseFailedDial()
+	}
+	p.releaseFailedDial()
+	p.dialSucceeded(maxPoolHandshakes)
+	if p.limit.dialFails != 1 || p.limit.dialAfter != deadline || p.handshakeWidthLocked() != 1 {
+		t.Fatal("a success from before the refusal changed the recovery ramp")
+	}
+
+	p.limit.dialSequence++
+	p.limit.dialing++
+	p.live++
+	p.dialSucceeded(p.limit.dialSequence)
+	if p.limit.dialFails != 0 || !p.limit.dialAfter.IsZero() || p.handshakeWidthLocked() != 2 {
+		t.Fatal("a successful recovery handshake did not advance the ramp")
+	}
+}
+
 // Each socket Ether closed excuses at most two refusals; after that a
 // refusal inside the grace window is a real limit.
 func TestTeardownGraceIsBoundedByCloses(t *testing.T) {
