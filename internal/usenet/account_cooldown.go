@@ -50,7 +50,7 @@ func (p *pool) recordAccountCooldown(err error) error {
 	name := providerLabel(p.cfg)
 	cooldown, started := p.brk.pauseAccount(name, now.Add(delay))
 	if started {
-		p.log.Warn("Usenet account asked Ether to slow down", "provider", name, "retry_at", cooldown.Until)
+		p.log.Warn("Usenet account asked Ether to slow down", "retry_at", cooldown.Until)
 		if p.o != nil && p.o.Events != nil {
 			_ = p.o.Events.PublishTyped(events.EventProviderQuotaExhausted, events.ProviderQuotaExhaustedPayload{
 				ProviderID: p.key, ProviderName: name, Kind: "usenet",

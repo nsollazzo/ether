@@ -565,11 +565,14 @@ func (p *pool) reserveDial(ctx context.Context, probe uint64, hedge, wakeIdle bo
 		p.mu.Unlock()
 		err := p.brk.allowDial(probe)
 		p.mu.Lock()
-		if err != nil {
-			return 0, err
-		}
 		if p.closed {
 			return 0, ErrPoolClosed
+		}
+		if wakeIdle && len(p.idle) > 0 {
+			return 0, errIdleAvailable
+		}
+		if err != nil {
+			return 0, err
 		}
 		now := time.Now()
 		atCapacity := p.live+p.limit.closing >= p.effectiveLocked()
@@ -580,8 +583,6 @@ func (p *pool) reserveDial(ctx context.Context, probe uint64, hedge, wakeIdle bo
 				p.live+p.closingLocked(now) >= p.effectiveLocked() {
 				return 0, errAtLimit
 			}
-		case wakeIdle && len(p.idle) > 0:
-			return 0, errIdleAvailable
 		case atCapacity && p.limit.closing == 0:
 			// A concurrent refusal can shrink capacity below what the
 			// request's already-acquired semaphore slot allowed.
