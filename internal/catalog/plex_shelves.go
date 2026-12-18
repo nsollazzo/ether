@@ -13,6 +13,7 @@ import (
 
 const deckPremiereEntity = "2000000000000000+(key-4000000000000000)/10000000"
 const deckPremierePredicate = "type='episode' AND release_known=1 AND key%10000=1 AND (key/10000)%1000>1"
+const deckWatchable = `((%[1]srating_key>=1000000000000000 AND %[1]srating_key<2000000000000000) OR (%[1]srating_key>=4000000000000000 AND %[1]srating_key<5000000000000000)) AND (%[1]sview_offset_ns>0 OR %[1]sview_count>0)`
 
 func init() {
 	const component = "catalog_plex_deck_window"
@@ -26,6 +27,11 @@ DROP INDEX plex_deck_premieres;
 CREATE INDEX plex_deck_premieres_by_entity ON catalog_titles((`+deckPremiereEntity+`),released_ts)
  WHERE `+deckPremierePredicate+`;
 `)
+	const watchComponent = "catalog_plex_deck_watch"
+	store.RegisterAfter(watchComponent, "state")
+	store.Register(watchComponent, 1, `CREATE INDEX plex_deck_watch_by_entity ON state_watch(user_id,(`+
+		store.LegacyWatchEntitySQL("rating_key")+`),last_viewed_at) WHERE `+fmt.Sprintf(deckWatchable, "")+`;`)
+
 	store.Register("catalog_plex_shelf_order", 1, `CREATE INDEX catalog_plex_shelf_order ON catalog_titles(type,released_ts DESC,key ASC); CREATE INDEX catalog_plex_show_order ON catalog_titles(show_key,key);`)
 }
 
@@ -133,7 +139,7 @@ func (c *Catalog) OnDeckPageSince(ctx context.Context, uid int64, offset, limit 
 	// The viewer's watch rows are partitioned by entity: a movie is its own
 	// key, an episode belongs to its show.
 	entityOf := store.LegacyWatchEntitySQL("w.rating_key")
-	const watchable = `((w.rating_key>=1000000000000000 AND w.rating_key<2000000000000000) OR (w.rating_key>=4000000000000000 AND w.rating_key<5000000000000000)) AND (w.view_offset_ns>0 OR w.view_count>0)`
+	watchable := fmt.Sprintf(deckWatchable, "w.")
 	// An OFFSET keeps each EXISTS a per-row key probe on PostgreSQL, which
 	// otherwise may hash it: read every browsable movie and every episode
 	// of the catalogue once per request. SQLite probes by key either way and
@@ -148,26 +154,23 @@ func (c *Catalog) OnDeckPageSince(ctx context.Context, uid int64, offset, limit 
 )`
 		args = append([]any{uid}, visibleArgs...)
 	} else {
-		// Start from the viewer's history for all three branches. Older,
-		// dated views only qualify if a recent premiere exists for their
-		// entity. Probe the premiere index by entity and date, so unwatched
-		// shows never enter this sort as the library grows.
-		active = `WITH old_entities AS MATERIALIZED (
- SELECT DISTINCT ` + entityOf + ` AS entity FROM state_watch w
- WHERE w.user_id=? AND w.last_viewed_at>0 AND w.last_viewed_at<? AND ` + watchable + `
-), candidates AS MATERIALIZED (
- SELECT ` + entityOf + ` AS entity FROM state_watch w WHERE w.user_id=? AND w.last_viewed_at>0 AND w.last_viewed_at>=? AND ` + watchable + `
- UNION SELECT ` + entityOf + ` FROM state_watch w WHERE w.user_id=? AND w.last_viewed_at<=0 AND ` + watchable + `
- UNION SELECT old.entity FROM old_entities old WHERE EXISTS (
-  SELECT 1 FROM catalog_titles` + c.indexedBy("plex_deck_premieres_by_entity") + ` WHERE (` + deckPremiereEntity + `)=old.entity AND released_ts>=? AND ` + deckPremierePredicate + `
+		// Stream the viewer's watch rows in entity order. An entity with any
+		// recent or undated view qualifies, and the premiere check extends
+		// the window for entities with only old, dated views.
+		watchTable := "state_watch w" + c.indexedBy("plex_deck_watch_by_entity")
+		active = `WITH candidates AS MATERIALIZED (
+ SELECT ` + entityOf + ` AS entity FROM ` + watchTable + ` WHERE w.user_id=? AND ` + watchable + `
+ GROUP BY ` + entityOf + `
+ HAVING MAX(w.last_viewed_at)>=? OR MIN(w.last_viewed_at)<=0 OR EXISTS (
+  SELECT 1 FROM catalog_titles` + c.indexedBy("plex_deck_premieres_by_entity") + ` WHERE (` + deckPremiereEntity + `)= (` + entityOf + `) AND released_ts>=? AND ` + deckPremierePredicate + `
   LIMIT 1 OFFSET 0
  )
 ), mine AS MATERIALIZED (
- SELECT w.*, candidates.entity FROM candidates CROSS JOIN state_watch w WHERE w.user_id=? AND (` + entityOf + `)=candidates.entity AND ` + watchable + `
+ SELECT w.*, candidates.entity FROM candidates CROSS JOIN ` + watchTable + ` WHERE w.user_id=? AND (` + entityOf + `)=candidates.entity AND ` + watchable + `
 ), active AS (
  SELECT w.* FROM mine w WHERE ` + visible + `
 )`
-		args = append([]any{uid, since.UnixNano(), uid, since.UnixNano(), uid, since.Unix(), uid}, visibleArgs...)
+		args = append([]any{uid, since.UnixNano(), since.Unix(), uid}, visibleArgs...)
 	}
 	resumable := "view_offset_ns>0 AND NOT " + continueFinishedSQL("active")
 	rest := `, ranked AS (
